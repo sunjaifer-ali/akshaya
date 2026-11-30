@@ -177,7 +177,6 @@ function SalaryPage() {
         row={row}
         month={month}
         centreName={book.centreName}
-        collection={employeeSplitSum(book.days, row.employee.id, month)}
         tally={leaveTally(book.leaves, row.employee.id, month)}
         onClose={() => setSlip(null)}
       />
@@ -325,14 +324,12 @@ function SalarySlip({
   row,
   month,
   centreName,
-  collection,
   tally,
   onClose,
 }: {
   row: StaffMonthRow;
   month: string;
   centreName: string;
-  collection: number;
   tally: ReturnType<typeof leaveTally>;
   onClose: () => void;
 }) {
@@ -341,7 +338,6 @@ function SalarySlip({
   const unpaidCut = pay.lwpDays > 0 ? Math.round(pay.lwpDays * dayRate) : 0;
   const basicCounted = pay.basicPayable + unpaidCut;
   const partial = pay.elapsedDays < pay.workingDays;
-  const salaryPct = collection > 0 ? (pay.basicPayable / collection) * 100 : null;
 
   return (
     <article className="salary-slip mx-auto mt-4 max-w-xl rounded-xl border border-line bg-surface p-6 print:mt-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
@@ -351,9 +347,10 @@ function SalarySlip({
           Close
         </Button>
       </div>
-      <img src="/akshaya-logo.png" alt="Akshaya" className="mx-auto h-auto w-24" />
+      <img src="/akshaya-logo.png" alt="Akshaya" className="mx-auto h-auto w-20" />
       <p className="mt-3 text-center font-display text-2xl">{centreName}</p>
-      <p className="text-center text-sm text-muted">Salary slip · {formatMonth(month)}</p>
+      <p className="mt-1 text-center text-xs font-semibold tracking-[0.2em] text-muted">SALARY SLIP</p>
+      <p className="text-center text-sm text-muted">{formatMonth(month)}</p>
       <div className="mt-5 flex items-end justify-between gap-3 border-b border-line pb-3">
         <div>
           <p className="font-display text-3xl leading-tight">{row.employee.name}</p>
@@ -376,20 +373,13 @@ function SalarySlip({
           <SlipMoney label={`Unpaid leave, ${pay.lwpDays} × ${inr(dayRate)}`} value={`− ${inr(unpaidCut)}`} />
         ) : null}
         <SlipMoney label="Basic payable" value={inr(pay.basicPayable)} />
-        <SlipMoney
-          label={partial ? `Incentive for ${pay.elapsedDays} of ${pay.workingDays} days` : "Incentive"}
-          value={inr(pay.incentive)}
-        />
-        <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3">
+        <SlipMoney label="Incentive" value={inr(pay.incentive)} />
+        <div className="mt-3 flex items-baseline justify-between border-t-2 border-ink pt-3">
           <p className="font-medium">Net salary</p>
           <p className="font-display text-3xl tabular-nums">{inr(pay.gross)}</p>
         </div>
       </div>
-      <p className="mt-4 text-sm text-muted">
-        Collection from the counter: {inr(collection)}
-        {salaryPct != null ? `. Basic payable is ${pct(salaryPct)} of that.` : "."} Incentive is the amount set for this person, not a share of the collection.
-      </p>
-      <div className="mt-10 grid grid-cols-2 gap-8 text-sm text-muted">
+      <div className="mt-12 grid grid-cols-2 gap-8 text-sm text-muted">
         <p className="border-t border-line pt-2">Employee</p>
         <p className="border-t border-line pt-2 text-right">Admin</p>
       </div>
