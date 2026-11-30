@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { MonthBar } from "@/components/month-bar";
 import { PageHeader } from "@/components/page-header";
 import { ChartFrame } from "@/components/chart-frame";
@@ -74,6 +74,30 @@ function StaffPage() {
     : [];
   const cutoff = today ? today.slice(0, 7) : month;
   const yearVisible = yearRows.filter((row) => row.month <= cutoff || row.collection > 0);
+  const lineColors = ["#1a4f9c", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#0e7490", "#4d7c0f", "#9a3412"];
+  const staffLines = rows.map((row) => row.employee);
+  const allMonths = fyMonths(fy)
+    .filter((item) => item <= cutoff)
+    .map((item) => {
+      const collection = monthCollection(book.days, item);
+      const people = staffMonthRows(
+        book.employees,
+        book.days,
+        book.perfOverrides,
+        book.leaves,
+        book.holidays,
+        item,
+        collection,
+        book.deductLwp,
+        today,
+        book.salaryPaid ?? [],
+      );
+      const point: Record<string, string | number> = { label: formatMonthShort(item) };
+      for (const person of staffLines) {
+        point[person.id] = people.find((row) => row.employee.id === person.id)?.collection ?? 0;
+      }
+      return point;
+    });
   const ytdCollection = yearVisible.reduce((sum, row) => sum + row.collection, 0);
   const ytdPay = yearVisible.reduce((sum, row) => sum + row.gross, 0);
   const centreYear = yearVisible.reduce((sum, row) => {
@@ -242,6 +266,38 @@ function StaffPage() {
                       <Bar dataKey="collection" fill={chartColors.accent} radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
+                  </ChartFrame>
+                ) : null}
+              </div>
+              <div className="mt-6">
+                <p className="text-xs font-semibold tracking-widest text-faint">ALL STAFF</p>
+                <h3 className="font-display text-xl">Each person’s collection</h3>
+              </div>
+              <div className="print-chart mt-3 h-72 min-w-0">
+                {mounted ? (
+                  <ChartFrame>
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                      <LineChart data={allMonths}>
+                        <XAxis dataKey="label" tick={{ fill: chartColors.faint, fontSize: 12 }} axisLine={false} tickLine={false} />
+                        <YAxis hide />
+                        <Tooltip
+                          formatter={(value, name) => [inr(Number(value)), staffLines.find((person) => person.id === name)?.name ?? name]}
+                          contentStyle={{ border: `1px solid ${chartColors.line}`, borderRadius: 8, background: chartColors.surface }}
+                        />
+                        <Legend formatter={(value) => staffLines.find((person) => person.id === value)?.name ?? value} />
+                        {staffLines.map((person, index) => (
+                          <Line
+                            key={person.id}
+                            type="monotone"
+                            dataKey={person.id}
+                            name={person.id}
+                            stroke={lineColors[index % lineColors.length]}
+                            strokeWidth={2}
+                            dot={false}
+                          />
+                        ))}
+                      </LineChart>
+                    </ResponsiveContainer>
                   </ChartFrame>
                 ) : null}
               </div>

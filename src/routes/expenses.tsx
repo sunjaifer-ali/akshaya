@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { inr } from "@/lib/format";
 import { expenseLineTotal, expenseTotal, monthCollection, payoutTotal, staffMonthRows } from "@/lib/ledger/calc";
-import { EXPENSE_KINDS, expenseKindLabel, isSelfExpense, type ExpenseLine } from "@/lib/ledger/types";
+import { formatDay, formatMonth } from "@/lib/ledger/dates";
+import { EXPENSE_KINDS, expenseKindLabel, isSelfExpense, payoutLabel, type ExpenseLine } from "@/lib/ledger/types";
 import { useLedger } from "@/lib/ledger/store";
 import { readMonth } from "@/lib/search";
 import { useResolvedMonth, useTodayKey } from "@/lib/use-today";
@@ -27,6 +28,7 @@ function ExpensesPage() {
   const [amount, setAmount] = useState("");
   const [editing, setEditing] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const [open, setOpen] = useState<"paid" | "centre" | "self" | null>(null);
   const lines = (book.expenseLines ?? []).filter((line) => line.month === month);
   const operating = expenseLineTotal(book.expenseLines, month, "cost");
   const self = expenseLineTotal(book.expenseLines, month, "self") + payoutTotal(book.payouts, month, "personal");
@@ -48,6 +50,16 @@ function ExpensesPage() {
   );
   const salary = payRows.reduce((sum, item) => sum + item.pay.basicPayable + item.pay.incentive, 0);
   const margin = collection - expenses - salary;
+  const centreLines = lines.filter((line) => !isSelfExpense(line.category));
+  const selfLines = lines.filter((line) => isSelfExpense(line.category));
+  const paidRows = (book.payouts ?? [])
+    .filter((item) => item.date.startsWith(month) && item.category !== "personal")
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const selfPaid = (book.payouts ?? [])
+    .filter((item) => item.date.startsWith(month) && item.category === "personal")
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const earlierRows = Object.entries(book.expenses?.[month] ?? {}).filter(([, amount]) => amount > 0);
+  const toggle = (key: "paid" | "centre" | "self") => setOpen((current) => (current === key ? null : key));
 
   const save = () => {
     const what = name.trim().slice(0, 80);
@@ -92,8 +104,8 @@ function ExpensesPage() {
       />
 
       <section className="grid gap-3 sm:grid-cols-3">
-        <Tile label="Expenses" value={inr(expenses)} note="Centre costs only" />
-        <Tile label="Self expenses" value={inr(self)} note="Counted as margin" />
+        <Tile label="Expenses" value={inr(expenses)} note="Centre costs only" onTap={() => toggle("centre")} />
+        <Tile label="Self expenses" value={inr(self)} note="Counted as margin" onTap={() => toggle("self")} />
         <Tile label="Margin" value={collection > 0 ? inr(margin) : "—"} note="Collection − expenses − salary" />
       </section>
       <p className="mt-3 text-sm text-muted">This page changes the margin only. If the money left the drawer, enter it under Payments as well. Do not enter the same bill in both places.</p>
@@ -207,9 +219,63 @@ function ExpensesPage() {
       <section className="mt-4 rounded-xl border border-line bg-surface p-4 text-sm">
         <Row label="Salary" value={inr(salary)} />
         {earlier > 0 ? <Row label="Earlier monthly figures" value={inr(earlier)} /> : null}
-        {closingPaid > 0 ? <Row label="Paid at closing" value={inr(closingPaid)} /> : null}
-        <Row label="Centre expenses" value={inr(expenses)} strong />
-        <Row label="Self expenses, in margin" value={inr(self)} />
+        {closingPaid > 0 ? (
+          <Row label="Paid at closing" value={inr(closingPaid)} onTap={() => toggle("paid")} open={open === "paid"} />
+        ) : null}
+        {open === "paid" ? (
+          <Detail
+            rows={paidRows.map((item) => ({
+              id: item.id,
+              date: formatDay(item.date),
+              what: item.note || payoutLabel(item.category),
+              amount: item.amount,
+            }))}
+          />
+        ) : null}
+        <Row label="Centre expenses" value={inr(expenses)} strong onTap={() => toggle("centre")} open={open === "centre"} />
+        {open === "centre" ? (
+          <Detail
+            rows={[
+              ...centreLines.map((line) => ({
+                id: line.id,
+                date: formatMonth(month),
+                what: `${line.name} · ${expenseKindLabel(line.category)}`,
+                amount: line.amount,
+              })),
+              ...paidRows.map((item) => ({
+                id: `paid-${item.id}`,
+                date: formatDay(item.date),
+                what: item.note || payoutLabel(item.category),
+                amount: item.amount,
+              })),
+              ...earlierRows.map(([id, amount]) => ({
+                id: `earlier-${id}`,
+                date: formatMonth(month),
+                what: "Earlier monthly figure",
+                amount,
+              })),
+            ]}
+          />
+        ) : null}
+        <Row label="Self expenses, in margin" value={inr(self)} onTap={() => toggle("self")} open={open === "self"} />
+        {open === "self" ? (
+          <Detail
+            rows={[
+              ...selfLines.map((line) => ({
+                id: line.id,
+                date: formatMonth(month),
+                what: line.name,
+                amount: line.amount,
+              })),
+              ...selfPaid.map((item) => ({
+                id: item.id,
+                date: formatDay(item.date),
+                what: item.note || "Personal expense",
+                amount: item.amount,
+              })),
+            ]}
+          />
+        ) : null}
         <Row label="Margin" value={collection > 0 ? inr(margin) : "—"} strong />
       </section>
       <ResultDialog result={result} onClose={() => setResult(null)} />
@@ -217,21 +283,66 @@ function ExpensesPage() {
   );
 }
 
-function Tile({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-surface p-5">
+function Tile({ label, value, note, onTap }: { label: string; value: string; note: string; onTap?: () => void }) {
+  const body = (
+    <>
       <p className="text-xs font-semibold tracking-widest text-faint">{label.toUpperCase()}</p>
       <p className="mt-1 font-display text-3xl tabular-nums">{value}</p>
       <p className="mt-1 text-sm text-muted">{note}</p>
-    </div>
+    </>
+  );
+  if (!onTap) return <div className="rounded-xl border border-line bg-surface p-5">{body}</div>;
+  return (
+    <button type="button" className="rounded-xl border border-line bg-surface p-5 text-left" onClick={onTap}>
+      {body}
+    </button>
   );
 }
 
-function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+function Row({
+  label,
+  value,
+  strong = false,
+  onTap,
+  open = false,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  onTap?: () => void;
+  open?: boolean;
+}) {
+  const className = `flex w-full items-baseline justify-between gap-3 py-2 text-left ${strong ? "font-semibold" : ""}`;
+  if (!onTap) {
+    return (
+      <div className={className}>
+        <span>{label}</span>
+        <span className="tabular-nums">{value}</span>
+      </div>
+    );
+  }
   return (
-    <div className={`flex items-baseline justify-between gap-3 py-2 ${strong ? "font-semibold" : ""}`}>
+    <button type="button" className={className} onClick={onTap} aria-expanded={open}>
       <span>{label}</span>
       <span className="tabular-nums">{value}</span>
-    </div>
+    </button>
+  );
+}
+
+function Detail({ rows }: { rows: { id: string; date: string; what: string; amount: number }[] }) {
+  if (rows.length === 0) return <p className="pb-2 text-sm text-muted">Nothing entered.</p>;
+  return (
+    <ul className="mb-2 divide-y divide-line rounded-lg bg-bg px-3">
+      {rows.map((row) => (
+        <li key={row.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+          <span>
+            <span className="text-muted">{row.date}</span>
+            <span className="mx-2 text-faint">·</span>
+            {row.what}
+          </span>
+          <span className="tabular-nums">{inr(row.amount)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -17,6 +17,9 @@ export function BackupDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   };
   const [backups, setBackups] = useState<{ id: string; takenOn: string }[]>([]);
   const [listNote, setListNote] = useState("");
+  const [pendingCopy, setPendingCopy] = useState("");
+  const [pendingFile, setPendingFile] = useState<{ name: string; data: unknown } | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +40,7 @@ export function BackupDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       open={open}
       onOpenChange={onOpenChange}
       title="Backup"
-      description="Neon keeps a copy for each of the last 3 days. Older copies are removed. Restore puts that day's book back."
+      description="A restore replaces the whole book. It asks again before anything is changed."
     >
       <div className="rounded-lg border border-line p-3">
         <p className="text-sm font-medium">Saved copies</p>
@@ -45,22 +48,43 @@ export function BackupDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         {backups.length === 0 && !listNote ? <p className="mt-2 text-sm text-muted">No copy yet. Open Backup again after the next charge or closing.</p> : null}
         <ul className="mt-2 divide-y divide-line">
           {backups.map((copy) => (
-            <li key={copy.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <span className="font-medium">{formatDay(copy.takenOn)}</span>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  void restoreBackup({ data: copy.id })
-                    .then((saved) => {
-                      book.replaceBook(saved.book);
-                      setNotice(`Restored the copy from ${formatDay(copy.takenOn)}.`);
-                    })
-                    .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Could not restore that copy."));
-                }}
-              >
-                Restore
-              </Button>
+            <li key={copy.id} className="py-2 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-medium">{formatDay(copy.takenOn)}</span>
+                {pendingCopy === copy.id ? null : (
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setPendingFile(null); setPendingCopy(copy.id); }}>
+                    Restore
+                  </Button>
+                )}
+              </div>
+              {pendingCopy === copy.id ? (
+                <div className="mt-2 rounded-lg bg-warn-soft px-3 py-2">
+                  <p>This replaces the whole book with {formatDay(copy.takenOn)}.</p>
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void restoreBackup({ data: copy.id })
+                          .then((saved) => {
+                            book.replaceBook(saved.book);
+                            setPendingCopy("");
+                            setNotice(`Restored the copy from ${formatDay(copy.takenOn)}.`);
+                          })
+                          .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Could not restore that copy."))
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      Replace the book
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => setPendingCopy("")}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -76,9 +100,37 @@ export function BackupDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         >
           Download book
         </Button>
-        <Button variant="secondary" onClick={() => fileRef.current?.click()}>
+        <Button variant="secondary" disabled={busy} onClick={() => { setPendingCopy(""); fileRef.current?.click(); }}>
           Restore a downloaded book
         </Button>
+        {pendingFile ? (
+          <div className="rounded-lg bg-warn-soft px-3 py-2 text-sm">
+            <p>This replaces the whole book with {pendingFile.name}.</p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void restoreArchive(pendingFile.data)
+                    .then((saved) => {
+                      book.replaceBook(asBook(saved.book));
+                      setPendingFile(null);
+                      setNotice("Book restored. Counter, credit, advances, and payments are included.");
+                    })
+                    .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Could not read that file."))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                Replace the book
+              </Button>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => setPendingFile(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <input
           ref={fileRef}
           type="file"
@@ -90,11 +142,10 @@ export function BackupDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             if (!file) return;
             try {
               const parsed = JSON.parse(await file.text()) as unknown;
-              const saved = await restoreArchive(parsed);
-              book.replaceBook(asBook(saved.book));
-              setNotice("Book restored. Counter, credit, advances, and payments are included.");
-            } catch (error) {
-              setNotice(error instanceof Error ? error.message : "Could not read that file.");
+              setPendingCopy("");
+              setPendingFile({ name: file.name, data: parsed });
+            } catch {
+              setNotice("Could not read that file.");
             }
           }}
         />

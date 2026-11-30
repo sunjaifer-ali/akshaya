@@ -22,31 +22,27 @@ function CollectionsPage() {
   const search = Route.useSearch();
   const monthFromUrl = useResolvedMonth(search.m ?? "");
   const book = useLedger();
-  const [from, setFrom] = useState(today || `${monthFromUrl}-01`);
-  const [to, setTo] = useState(today || `${monthFromUrl}-01`);
+  const [day, setDay] = useState(today || `${monthFromUrl}-01`);
   const [reportMonth, setReportMonth] = useState((today || monthFromUrl).slice(0, 7));
   const [person, setPerson] = useState("");
   const [pendingDelete, setPendingDelete] = useState(false);
-  const start = from <= to ? from : to;
-  const end = from <= to ? to : from;
-  const month = end.slice(0, 7);
+  const month = day.slice(0, 7);
   const yearMonths = fyMonths(fyStartYear(month));
-  const selected = dayOn(book.days, end);
+  const selected = dayOn(book.days, day);
   const people = book.employees.filter((employee) => employee.active || book.days.some((item) => (item.splits[employee.id] ?? 0) > 0));
   const rows = people
     .map((employee) => ({
       id: employee.id,
       name: employee.name,
-      period: rangeSplit(book.days, employee.id, start, end),
       day: selected?.splits[employee.id] ?? 0,
       month: employeeSplitSum(book.days, employee.id, month),
       year: yearMonths.reduce((sum, item) => sum + employeeSplitSum(book.days, employee.id, item), 0),
     }))
-    .sort((a, b) => b.period - a.period || a.name.localeCompare(b.name));
+    .sort((a, b) => b.day - a.day || a.name.localeCompare(b.name));
   const shown = person ? rows.filter((row) => row.id === person) : rows;
   const totals = shown.reduce(
-    (sum, row) => ({ period: sum.period + row.period, day: sum.day + row.day, month: sum.month + row.month, year: sum.year + row.year }),
-    { period: 0, day: 0, month: 0, year: 0 },
+    (sum, row) => ({ day: sum.day + row.day, month: sum.month + row.month, year: sum.year + row.year }),
+    { day: 0, month: 0, year: 0 },
   );
   const one = person ? rows.find((row) => row.id === person) : null;
   const savedDays = monthDays(book.days, month).filter((item) => item.amount > 0);
@@ -76,28 +72,15 @@ function CollectionsPage() {
               ))}
             </select>
             <label className="text-sm">
-              <span className="mb-1 block text-xs text-muted">From</span>
+              <span className="mb-1 block text-xs text-muted">Day</span>
               <input
                 type="date"
-                aria-label="From date"
+                aria-label="Day"
                 className="h-11 rounded-sm border border-line bg-bg px-3 text-base"
-                value={from}
+                value={day}
                 onChange={(event) => {
                   setPendingDelete(false);
-                  if (event.target.value) setFrom(event.target.value);
-                }}
-              />
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block text-xs text-muted">To</span>
-              <input
-                type="date"
-                aria-label="To date"
-                className="h-11 rounded-sm border border-line bg-bg px-3 text-base"
-                value={to}
-                onChange={(event) => {
-                  setPendingDelete(false);
-                  if (event.target.value) setTo(event.target.value);
+                  if (event.target.value) setDay(event.target.value);
                 }}
               />
             </label>
@@ -105,16 +88,15 @@ function CollectionsPage() {
         }
       />
 
-        <section className="no-print mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Mini label={`${formatDay(start)} – ${formatDay(end)}`} value={inr(one ? one.period : totals.period)} />
-          <Mini label={formatDay(end)} value={inr(one ? one.day : totals.day)} />
+        <section className="no-print mt-4 grid gap-3 sm:grid-cols-3">
+          <Mini label={formatDay(day)} value={inr(one ? one.day : totals.day)} />
           <Mini label={formatMonth(month)} value={inr(one ? one.month : totals.month)} />
           <Mini label={`${fyStartYear(month)}–${String(fyStartYear(month) + 1).slice(2)}`} value={inr(one ? one.year : totals.year)} />
         </section>
 
       <section className="no-print mt-4 rounded-xl border border-line bg-surface p-5">
         <h2 className="font-display text-2xl">{one ? one.name : "All staff"}</h2>
-        <p className="mt-1 text-sm text-muted">{formatDay(start)} – {formatDay(end)}</p>
+        <p className="mt-1 text-sm text-muted">{formatDay(day)} · {formatMonth(month)}</p>
         {shown.length === 0 ? <p className="mt-4 text-sm text-muted">No staff yet.</p> : null}
         {shown.length > 0 ? (
           <div className="mt-4 overflow-x-auto">
@@ -122,7 +104,6 @@ function CollectionsPage() {
               <thead>
                 <tr className="border-b border-line text-left text-xs font-semibold tracking-widest text-faint">
                   <th className="py-2 font-semibold">Staff</th>
-                  <th className="py-2 text-right font-semibold">From – to</th>
                   <th className="py-2 text-right font-semibold">Day</th>
                   <th className="py-2 text-right font-semibold">Month</th>
                   <th className="py-2 text-right font-semibold">Year</th>
@@ -132,7 +113,6 @@ function CollectionsPage() {
                 {shown.map((row) => (
                   <tr key={row.id} className="border-b border-line">
                     <td className="py-3 font-medium">{row.name}</td>
-                    <td className="py-3 text-right text-lg tabular-nums">{inr(row.period)}</td>
                     <td className="py-3 text-right text-lg tabular-nums">{inr(row.day)}</td>
                     <td className="py-3 text-right text-lg tabular-nums">{inr(row.month)}</td>
                     <td className="py-3 text-right text-lg tabular-nums">{inr(row.year)}</td>
@@ -141,7 +121,6 @@ function CollectionsPage() {
                 {!one ? (
                   <tr>
                     <td className="py-3 font-medium">Total</td>
-                    <td className="py-3 text-right font-display text-2xl tabular-nums">{inr(totals.period)}</td>
                     <td className="py-3 text-right font-display text-2xl tabular-nums">{inr(totals.day)}</td>
                     <td className="py-3 text-right font-display text-2xl tabular-nums">{inr(totals.month)}</td>
                     <td className="py-3 text-right font-display text-2xl tabular-nums">{inr(totals.year)}</td>
@@ -178,7 +157,7 @@ function CollectionsPage() {
           <div className="mt-4">
             {pendingDelete ? (
               <div className="flex gap-2">
-                <Button size="sm" variant="danger" onClick={() => { book.removeDay(end); setPendingDelete(false); }}>
+                <Button size="sm" variant="danger" onClick={() => { book.removeDay(day); setPendingDelete(false); }}>
                   Delete this day
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setPendingDelete(false)}>Keep</Button>
@@ -286,27 +265,6 @@ function DailySheet({
       ) : null}
     </section>
   );
-}
-
-function rangeSplit(days: { date: string; note?: string; splits: Record<string, number> }[], employeeId: string, start: string, end: string): number {
-  const months = new Set<string>();
-  for (const day of days) {
-    if (day.date >= start && day.date <= end) months.add(day.date.slice(0, 7));
-  }
-  const skipSheet = new Set<string>();
-  for (const month of months) {
-    const hasDaily = days.some(
-      (day) => day.date.startsWith(month) && !/centre sheet|month total/i.test(day.note ?? "") && Object.values(day.splits).some((amount) => amount > 0),
-    );
-    if (hasDaily) skipSheet.add(month);
-  }
-  const seen = new Set<string>();
-  return days.reduce((sum, day) => {
-    if (day.date < start || day.date > end || seen.has(day.date)) return sum;
-    if (skipSheet.has(day.date.slice(0, 7)) && /centre sheet|month total/i.test(day.note ?? "")) return sum;
-    seen.add(day.date);
-    return sum + (day.splits[employeeId] ?? 0);
-  }, 0);
 }
 
 function Mini({ label, value }: { label: string; value: string }) {
