@@ -43,7 +43,6 @@ function SalaryPage() {
   const incentive = rows.reduce((sum, row) => sum + row.pay.incentive, 0);
   const gross = salaryOnly + incentive;
   const [picked, setPicked] = useState("");
-  const [pendingOff, setPendingOff] = useState("");
   const [editing, setEditing] = useState<Employee | null>(null);
   const [open, setOpen] = useState(false);
   const [slip, setSlip] = useState<string | null>(null);
@@ -124,8 +123,6 @@ function SalaryPage() {
               row={shown}
               month={month}
               bookAmount={employeeSplitSum(book.days, shown.employee.id, month)}
-              pendingOff={pendingOff}
-              onPending={setPendingOff}
               onEdit={() => {
                 setEditing(shown.employee);
                 setOpen(true);
@@ -192,8 +189,6 @@ function PayCard({
   row,
   month,
   bookAmount,
-  pendingOff,
-  onPending,
   onEdit,
   onSlip,
   onRemoved,
@@ -201,8 +196,6 @@ function PayCard({
   row: StaffMonthRow;
   month: string;
   bookAmount: number;
-  pendingOff: string;
-  onPending: (id: string) => void;
   onEdit: () => void;
   onSlip: () => void;
   onRemoved: () => void;
@@ -232,39 +225,16 @@ function PayCard({
           <Button variant="secondary" size="sm" onClick={onEdit}>
             Edit
           </Button>
-          {pendingOff === row.employee.id ? (
-            <span className="flex gap-2">
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => {
-                  setEmployeeActive(row.employee.id, false);
-                  onPending("");
-                  onRemoved();
-                }}
-              >
-                Deactivate
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => onPending("")}>
-                Keep
-              </Button>
-            </span>
-          ) : (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                if (row.employee.active) {
-                  onPending(row.employee.id);
-                  return;
-                }
-                setEmployeeActive(row.employee.id, true);
-                onRemoved();
-              }}
-            >
-              {row.employee.active ? "Deactivate" : "Activate"}
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setEmployeeActive(row.employee.id, !row.employee.active);
+              onRemoved();
+            }}
+          >
+            {row.employee.active ? "Deactivate" : "Activate"}
+          </Button>
         </div>
       </div>
 
