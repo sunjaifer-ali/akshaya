@@ -153,18 +153,14 @@ function SalaryPage() {
         </section>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         <Button variant={payTab === "given" ? "primary" : "secondary"} onClick={() => setPayTab("given")}>
           Salary given
         </Button>
         <Button variant={payTab === "actual" ? "primary" : "secondary"} onClick={() => setPayTab("actual")}>
           Actual salary
         </Button>
-        <Button variant="secondary" onClick={() => book.setDeductLwp(!book.deductLwp)}>
-          {book.deductLwp ? "Stop deducting unpaid leave" : "Deduct unpaid leave"}
-        </Button>
       </div>
-      <p className="mt-2 text-xs text-muted">Unpaid leave {book.deductLwp ? "reduces" : "does not reduce"} basic pay.</p>
       {payTab === "actual" ? <ActualSalary month={month} rows={rows} /> : <SalaryGiven month={month} today={today} />}
 
       <StaffDialog

@@ -255,8 +255,6 @@ function ClosingPage() {
         {accepted ? " · Accepted" : ""}
       </p>
 
-      <CheckCard check={check} fixed={row.fixed} locked={!editing} hold={!tallyReady} onFixed={(fixed) => patch({ fixed })} />
-
       {role === "admin" ? (
         <section className="mx-auto mt-3 max-w-lg rounded-xl border border-line bg-surface px-3 py-3">
           <div className="flex items-center justify-between gap-3">
@@ -452,6 +450,8 @@ function ClosingPage() {
         <p className="mt-1 font-display text-3xl tabular-nums">{inr(closing)}</p>
         <ClosingParts cash={cash} wallets={row.eDistrict + row.csc} bank={row.bank} />
       </section>
+
+      <CheckCard check={check} fixed={row.fixed} locked={!editing} hold={!tallyReady} onFixed={(fixed) => patch({ fixed })} />
 
       {shorts.length + excesses.length > 0 ? (
         <details className="short-report mx-auto mt-3 max-w-lg rounded-xl border border-line bg-surface p-4">
