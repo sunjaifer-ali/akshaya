@@ -122,6 +122,7 @@ function StaffPage() {
   const [editing, setEditing] = useState<Employee | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [day, setDay] = useState(today || "");
+  const [pendingOff, setPendingOff] = useState("");
   const left = book.employees.filter((employee) => !employee.active && !rows.some((row) => row.employee.id === employee.id));
 
   return (
@@ -218,19 +219,31 @@ function StaffPage() {
                     Edit
                   </Button>
                   {selected.employee.active ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        book.setEmployeeActive(selected.employee.id, false);
-                        setResult({
-                          ok: true,
-                          message: `${selected.employee.name} is deactivated. Past collection and pay stay in the book.`,
-                        });
-                      }}
-                    >
-                      Deactivate
-                    </Button>
+                    pendingOff === selected.employee.id ? (
+                      <span className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            book.setEmployeeActive(selected.employee.id, false);
+                            setPendingOff("");
+                            setResult({
+                              ok: true,
+                              message: `${selected.employee.name} is deactivated. Past collection and pay stay in the book.`,
+                            });
+                          }}
+                        >
+                          Deactivate
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => setPendingOff("")}>
+                          Keep
+                        </Button>
+                      </span>
+                    ) : (
+                      <Button size="sm" variant="secondary" onClick={() => setPendingOff(selected.employee.id)}>
+                        Deactivate
+                      </Button>
+                    )
                   ) : (
                     <Button
                       size="sm"

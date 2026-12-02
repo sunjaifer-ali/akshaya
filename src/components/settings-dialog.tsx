@@ -33,6 +33,7 @@ export function SettingsDialog({
   const [adminUsername, setAdminUsername] = useState("");
   const [savingName, setSavingName] = useState(false);
   const [resetFor, setResetFor] = useState("");
+  const [removeFor, setRemoveFor] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [nextPassword, setNextPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -83,7 +84,28 @@ export function SettingsDialog({
                 </span>
               </span>
               {account.role !== "admin" ? (
-                resetFor === account.userId ? (
+                removeFor === account.userId ? (
+                  <span className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => {
+                        void removeEmployeeAccount({ data: account.userId })
+                          .then(() => {
+                            setRemoveFor("");
+                            refreshAccounts();
+                            setNotice(`${account.name} sign-in removed.`);
+                          })
+                          .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Could not remove that account."));
+                      }}
+                    >
+                      Remove sign-in
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setRemoveFor("")}>
+                      Keep
+                    </Button>
+                  </span>
+                ) : resetFor === account.userId ? (
                   <span className="flex gap-2">
                     <Button
                       size="sm"
@@ -109,15 +131,7 @@ export function SettingsDialog({
                     <Button size="sm" variant="ghost" onClick={() => setResetFor(account.userId)}>
                       Set to Akshaya@1
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        void removeEmployeeAccount({ data: account.userId })
-                          .then(() => refreshAccounts())
-                          .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Could not remove that account."));
-                      }}
-                    >
+                    <Button size="sm" variant="ghost" onClick={() => { setResetFor(""); setRemoveFor(account.userId); }}>
                       Remove
                     </Button>
                   </span>

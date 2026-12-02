@@ -146,9 +146,111 @@ nav.fixed {
 .bill-sheet {
   width: min(100%, 190mm);
   min-height: 120mm;
-  border: 1px solid #111;
-  padding: 8mm;
-  color: #111;
+  border: 1.5px solid #102a4c;
+  padding: 7mm 8mm 6mm;
+  color: #102a4c;
+  box-shadow: 0 0 0 4px #fff, 0 0 0 5px #1a4f9c;
+}
+
+.bill-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 2px solid #1a4f9c;
+  padding-bottom: 8px;
+}
+
+.bill-logo {
+  height: 48px;
+  width: auto;
+}
+
+.bill-tag {
+  border: 1px solid #1a4f9c;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #1a4f9c;
+  white-space: nowrap;
+}
+
+.bill-meta {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr;
+  gap: 8px 16px;
+  margin-top: 10px;
+  border-bottom: 1px solid #c5d9ec;
+  padding-bottom: 8px;
+}
+
+.bill-meta dt {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #5d7590;
+}
+
+.bill-meta dd {
+  font-weight: 600;
+}
+
+.bill-table {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+}
+
+.bill-table th,
+.bill-table td {
+  border-bottom: 1px solid #c5d9ec;
+  padding: 6px 0;
+}
+
+.bill-table th:last-child,
+.bill-table td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bill-table thead th {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #5d7590;
+  font-weight: 600;
+}
+
+.bill-table tfoot td {
+  border-top: 2px solid #102a4c;
+  border-bottom: 0;
+  padding-top: 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.bill-words {
+  margin-top: 8px;
+  font-size: 12px;
+  font-style: italic;
+  color: #5d7590;
+}
+
+.bill-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 28px;
+  font-size: 11px;
+  color: #5d7590;
+}
+
+.bill-sign {
+  display: block;
+  width: 42mm;
+  margin-bottom: 4px;
+  border-top: 1px solid #102a4c;
 }
 
 @media print {
@@ -259,15 +361,17 @@ nav.fixed {
     page-break-after: avoid;
     break-inside: avoid;
     box-shadow: none;
+    border: 1.5px solid #102a4c;
   }
 
   .bill-sheet table {
     font-size: 13px !important;
+    min-width: 0 !important;
   }
 
   .bill-sheet th,
   .bill-sheet td {
-    padding: 3px 0 !important;
+    padding: 6px 0 !important;
   }
 
   .bill-sheet img {
