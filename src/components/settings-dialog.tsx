@@ -4,6 +4,7 @@ import { Modal } from "@/components/ui/modal";
 import { createEmployeeAccount, changeAdminUsername, listAccounts, removeEmployeeAccount, resetEmployeePassword, revealStaffPassword, type CentreRole } from "@/lib/centre.functions";
 import { authClient, storeSessionToken } from "@/lib/auth/client";
 import { ResultDialog, type Result } from "@/components/result-dialog";
+import { useLedger } from "@/lib/ledger/store";
 
 export function SettingsDialog({
   open,
@@ -12,6 +13,7 @@ export function SettingsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const book = useLedger();
   const [result, setResult] = useState<Result | null>(null);
   const setNotice = (message: string) => {
     if (!message) {
@@ -348,6 +350,16 @@ export function SettingsDialog({
           {changing ? "Changing…" : "Change password"}
         </Button>
       </form>
+
+      <div className="mt-4 rounded-lg border border-line p-3">
+        <p className="text-sm font-medium">Book</p>
+        <p className="mt-1 text-xs text-muted">Unpaid leave {book.deductLwp ? "reduces" : "does not reduce"} basic pay.</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => book.setDeductLwp(!book.deductLwp)}>
+            {book.deductLwp ? "Stop deducting unpaid leave" : "Deduct unpaid leave"}
+          </Button>
+        </div>
+      </div>
       <ResultDialog result={result} onClose={() => setResult(null)} />
     </Modal>
   );
