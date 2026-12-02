@@ -44,6 +44,7 @@ export function BackupDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     >
       <div className="rounded-lg border border-line p-3">
         <p className="text-sm font-medium">Saved copies</p>
+        {backups[0] ? <p className="mt-1 text-xs text-muted">Latest copy: {formatDay(backups[0].takenOn)}</p> : null}
         {listNote ? <p className="mt-2 text-sm text-warn">{listNote}</p> : null}
         {backups.length === 0 && !listNote ? <p className="mt-2 text-sm text-muted">No copy yet. Open Backup again after the next charge or closing.</p> : null}
         <ul className="mt-2 divide-y divide-line">

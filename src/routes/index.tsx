@@ -165,20 +165,6 @@ function DeskPage() {
               </ChartFrame>
             ) : null}
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Link to="/closing" search={{ d: today || `${month}-01` }} className="rounded-lg border border-line bg-bg p-4 hover:border-line-strong">
-              <CardText title="Closing" value={mounted ? closeWord.value : "—"} note="Cash, wallets and bank" />
-            </Link>
-            <Link to="/expenses" search={{ m: month }} className="rounded-lg border border-line bg-bg p-4 hover:border-line-strong">
-              <CardText title="Expenses" value={snap.expense > 0 ? inr(snap.expense) : "—"} note="Bills for this month" />
-            </Link>
-            <Link to="/centre" className="rounded-lg border border-line bg-bg p-4 hover:border-line-strong">
-              <CardText title="Centre month" value={snap.collection > 0 ? inr(snap.collection) : "—"} note="Collection and margin" />
-            </Link>
-            <Link to="/reports" className="rounded-lg border border-line bg-bg p-4 hover:border-line-strong">
-              <CardText title="Reports" value={inr(snap.margin)} note="Each month and each person" />
-            </Link>
-          </div>
         </div>
         <div className="rounded-xl border border-line bg-surface p-5 lg:col-span-2">
           <h2 className="font-display text-2xl">Staff</h2>
@@ -436,16 +422,6 @@ function Stat({
       <p className="text-xs font-semibold tracking-widest text-faint">{label.toUpperCase()}</p>
       <p className={`mt-2 font-display text-4xl tabular-nums ${tone === "bad" ? "text-bad" : "text-ink"}`}>{value}</p>
     </div>
-  );
-}
-
-function CardText({ title, value, note }: { title: string; value: string; note: string }) {
-  return (
-    <>
-      <p className="text-xs font-semibold tracking-widest text-faint">{title.toUpperCase()}</p>
-      <p className="mt-2 font-display text-3xl tabular-nums">{value}</p>
-      <p className="mt-2 text-sm text-muted">{note}</p>
-    </>
   );
 }
 
