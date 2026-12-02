@@ -65,51 +65,71 @@ function BillPage() {
       </section>
 
       {ready ? (
-        <article className="bill-sheet mx-auto mt-6 bg-white font-sans text-[13px] leading-snug text-black">
-          <div className="flex items-center gap-3 border-b border-black pb-2">
-            <img src="/akshaya-logo.png" alt="" width="48" height="38" className="h-12 w-auto" />
+        <article className="bill-sheet mx-auto mt-6 bg-white font-sans text-[13px] leading-snug text-[#102a4c]">
+          <header className="bill-head">
+            <img src="/akshaya-logo.png" alt="" className="bill-logo" />
             <div className="min-w-0 flex-1 text-center">
-              <p className="text-[10px] font-semibold tracking-[0.16em]">AKSHAYA</p>
-              <p className="text-sm font-semibold leading-tight">AKSHAYA COMMON SERVICE CENTRE</p>
-              <p className="mt-0.5 text-[11px] leading-snug">CITY CENTRE COMPLEX, THRIKKADEERI, PALAKKAD-679502</p>
-              <p className="text-[11px]">E-mail akspkd209@gmail.com · Mob 9495663369</p>
+              <p className="text-[10px] font-semibold tracking-[0.22em] text-[#1a4f9c]">AKSHAYA</p>
+              <h2 className="text-[15px] font-semibold leading-tight">Akshaya Common Service Centre</h2>
+              <p className="mt-0.5 text-[11px]">City Centre Complex, Thrikkadeeri, Palakkad 679502</p>
+              <p className="text-[11px]">akspkd209@gmail.com · 9495663369</p>
             </div>
-          </div>
-          <div className="mt-3 flex items-start justify-between gap-4">
-            <p className="font-semibold tracking-wide">SERVICE BILL</p>
-            <p>Date {showDate(date)}</p>
-          </div>
-          <p className="mt-2">Customer {customer.trim()}</p>
-          <p className="mt-1">Service {service.trim()}</p>
-          <table className="mt-3 w-full border-collapse">
+            <p className="bill-tag">SERVICE BILL</p>
+          </header>
+
+          <dl className="bill-meta">
+            <div>
+              <dt>Customer</dt>
+              <dd>{customer.trim()}</dd>
+            </div>
+            <div>
+              <dt>Date</dt>
+              <dd>{showDate(date)}</dd>
+            </div>
+            <div>
+              <dt>Service</dt>
+              <dd>{service.trim()}</dd>
+            </div>
+            <div>
+              <dt>Prepared by</dt>
+              <dd>{staff || "—"}</dd>
+            </div>
+          </dl>
+
+          <table className="bill-table">
             <thead>
-              <tr className="border-y border-black">
-                <th className="py-1 text-left font-medium">Particulars</th>
-                <th className="py-1 text-right font-medium">Amount</th>
+              <tr>
+                <th>Particulars</th>
+                <th>Amount</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td className="py-1">Departmental pay</td>
-                <td className="py-1 text-right tabular-nums">{inr(departmentPay)}</td>
+                <td>Departmental pay</td>
+                <td>{inr(departmentPay)}</td>
               </tr>
               <tr>
-                <td className="py-1">Service charge</td>
-                <td className="py-1 text-right tabular-nums">{inr(serviceCharge)}</td>
+                <td>Service charge</td>
+                <td>{inr(serviceCharge)}</td>
               </tr>
             </tbody>
             <tfoot>
-              <tr className="border-t border-black font-semibold">
-                <td className="py-1.5">Total</td>
-                <td className="py-1.5 text-right tabular-nums">{inr(total)}</td>
+              <tr>
+                <td>Total</td>
+                <td>{inr(total)}</td>
               </tr>
             </tfoot>
           </table>
-          <p className="mt-2 text-xs">{rupeesInWords(total)}</p>
-          <div className="mt-8 flex items-end justify-between text-xs">
-            <p>{staff ? `Prepared by ${staff}` : ""}</p>
-            <p>Authorised signature</p>
-          </div>
+
+          <p className="bill-words">{rupeesInWords(total)}</p>
+
+          <footer className="bill-foot">
+            <p>This bill is for the service shown above. It is not a tax invoice.</p>
+            <div>
+              <span className="bill-sign" />
+              <p>Authorised signature</p>
+            </div>
+          </footer>
         </article>
       ) : null}
     </div>
