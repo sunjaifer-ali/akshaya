@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import type { CashClose, CentrePayout, CollectionDay, LedgerData } from "@/lib/ledger/types";
 import { PAYOUT_KINDS, withCategories } from "@/lib/ledger/types";
 import { addDays, isSunday } from "@/lib/ledger/dates";
-import { countStarted, emptyNotes } from "@/lib/ledger/cash";
+import { countStarted, emptyNotes, matchCredits, creditRelation, normCreditName, normMobile, type CreditOpen, type CreditPay } from "@/lib/ledger/cash";
 import { centreEmail, cleanUsername } from "@/lib/username";
 import { withTransaction } from "@/lib/db";
 
@@ -343,8 +343,12 @@ export const addCustomerMove = createServerFn({ method: "POST" })
       let due: OpenCredit | undefined;
       if (data.kind === "debit") {
         const open = await openCredits(sql);
+        const choices = creditChoices(open, data.customer, data.mobile);
         due = findOpenCredit(open, data.customer, data.mobile, data.creditDate);
-        if (!due || due.balance < data.amount) throw new Error("That customer does not owe this much.");
+        if (!data.creditDate && choices.length > 1) {
+          return { ok: false as const, needChoice: true as const, choices };
+        }
+        if (!due || due.balance < data.amount) throw new Error("That customer does not owe this much. Pick the credit.");
       }
       const member = await sql<{ name: string }>`select name from centre_member where user_id = ${context.userId}`;
       const staff = (member[0]?.name || "Staff").trim().slice(0, 80);
@@ -387,10 +391,49 @@ export const writeOffCredit = createServerFn({ method: "POST" })
       const member = await sql<{ name: string }>`select name from centre_member where user_id = ${context.userId}`;
       const staff = (member[0]?.name || "Admin").trim().slice(0, 80);
       const id = crypto.randomUUID();
-      await sql`insert into customer_move (id, taken_on, user_id, staff_name, customer, mobile, kind, amount)
-        values (${id}, ${date}, ${context.userId}, ${staff}, ${due.customer}, ${due.mobile}, ${"writeoff"}, ${data.amount})`;
+      await sql`insert into customer_move (id, taken_on, user_id, staff_name, customer, mobile, kind, amount, source_date)
+        values (${id}, ${date}, ${context.userId}, ${staff}, ${due.customer}, ${due.mobile}, ${"writeoff"}, ${data.amount}, ${due.date})`;
       await addBadCredit(sql, id, date, due.customer, data.amount);
       await rollCreditDay(sql, date);
+    });
+    return { ok: true };
+  });
+
+export const assignRepayment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string; customer: string; mobile?: string; creditDate: string }) => {
+    const id = input.id.trim();
+    const customer = input.customer.trim().slice(0, 80);
+    const mobile = optionalMobile(input.mobile ?? "");
+    const creditDate = /^\d{4}-\d{2}-\d{2}$/.test(input.creditDate) ? input.creditDate : "";
+    if (!id || !customer || !creditDate) throw new Error("Pick the credit.");
+    return { id, customer, mobile, creditDate };
+  })
+  .handler(async ({ context, data }) => {
+    await requireAdmin(context.userId);
+    await withTransaction(async (sql) => {
+      await ensureCustomerTable(sql);
+      await ensureDiaryTable(sql);
+      const rows = await sql<{ taken_on: string; customer: string; mobile: string; amount: number; kind: string; source_date: string | null }>`
+        select taken_on::text as taken_on, customer, mobile, amount, kind, source_date from customer_move where id = ${data.id}
+      `;
+      const row = rows[0];
+      if (!row || (row.kind !== "debit" && row.kind !== "writeoff")) throw new Error("That payment is not there.");
+      const open = await openCredits(sql);
+      const due = open.filter(
+        (line) =>
+          line.date === data.creditDate &&
+          normCreditName(line.customer) === normCreditName(data.customer) &&
+          normMobile(line.mobile) === normMobile(data.mobile),
+      );
+      if (due.length !== 1) throw new Error("Pick one credit. More than one matches.");
+      const chosen = due[0];
+      const member = await sql<{ name: string }>`select name from centre_member where user_id = ${context.userId}`;
+      const staff = (member[0]?.name || "Admin").trim().slice(0, 80);
+      await sql`update customer_move set customer = ${chosen.customer}, mobile = ${chosen.mobile || data.mobile}, source_date = ${chosen.date} where id = ${data.id}`;
+      await sql`insert into centre_diary (id, for_date, note, customer, mobile, user_id, staff_name)
+        values (${crypto.randomUUID()}, ${String(row.taken_on).slice(0, 10)}, ${`Repayment of ${row.amount} on ${String(row.taken_on).slice(0, 10)} reassigned from ${row.customer} to ${chosen.customer}, source ${chosen.date}. Amount and date unchanged.`}, ${chosen.customer}, ${chosen.mobile}, ${context.userId}, ${staff})`;
+      await rollCreditDay(sql, String(row.taken_on).slice(0, 10));
     });
     return { ok: true };
   });
@@ -615,61 +658,25 @@ function addOpenCredit(
 }
 
 function payOpenCredit(lines: OpenRow[], name: string, amount: number, date: string, mobile = "", sourceDate = "") {
-  let left = Math.round(amount);
-  if (left <= 0) return;
-  const open = () => lines.filter((line) => line.balance > 0);
-  const want = creditName(name);
-  const stem = (value: string) => value.replace(/[aeiou]/g, "");
-  const samePerson = (line: OpenRow) => {
-    const current = creditName(line.customer);
-    if (!want || !current) return false;
-    if (current === want) return true;
-    const a = stem(current);
-    const b = stem(want);
-    return a.length >= 3 && a === b;
-  };
-  const tapped = sourceDate ? open().filter((line) => line.date === sourceDate && samePerson(line)) : [];
-  if (tapped.length >= 1) {
-    const exact = tapped.find((line) => line.balance === left) ?? tapped[0];
-    const take = Math.min(exact.balance, left);
-    exact.balance -= take;
-    return;
-  }
-  let targets = open().filter(samePerson);
-  if (targets.length === 0 && mobile) {
-    const digits = mobile.replace(/\D/g, "");
-    if (digits) targets = open().filter((line) => line.mobile.replace(/\D/g, "") === digits);
-  }
-  if (targets.length === 0) {
-    const only = open().filter((line) => line.balance === left);
-    if (only.length === 1) targets = only;
-  }
-  const exact = targets.filter((line) => line.balance === left);
-  if (exact.length >= 1) {
-    exact.sort((a, b) => (a.date < b.date ? -1 : 1))[0].balance = 0;
-    return;
-  }
-  const ordered = [...targets].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const started = left;
-  for (const line of ordered) {
-    if (left <= 0) break;
-    const take = Math.min(line.balance, left);
-    line.balance -= take;
-    left -= take;
-  }
-  if (left !== started) return;
-  const sameDay = open().filter((line) => line.date === date && line.balance === started);
-  if (sameDay.length === 1) sameDay[0].balance = 0;
+  const matched = matchCredits(
+    lines.map((line) => ({ date: line.date, customer: line.customer, mobile: line.mobile, staff: line.staff, opened: line.opened, paid: line.opened - line.balance, balance: line.balance })),
+    [{ name, mobile, amount, date, sourceDate }],
+  );
+  matched.lines.forEach((next, index) => {
+    lines[index].balance = next.balance;
+  });
 }
 function findOpenCredit(open: OpenCredit[], customer: string, mobile: string, creditDate = ""): OpenCredit | undefined {
-  const want = creditName(customer);
-  const named = open.filter((line) => creditName(line.customer) === want || (creditDate && line.date === creditDate && creditName(line.customer) === want));
-  const pool = named.length > 0 ? named : open.filter((line) => creditDate && line.date === creditDate && creditName(line.customer) === want);
-  const dated = creditDate ? pool.filter((line) => line.date === creditDate) : [];
+  const related = open.filter((line) => creditRelation(customer, mobile, line.customer, line.mobile) === "same");
+  const dated = creditDate ? related.filter((line) => line.date === creditDate) : related;
   if (dated.length === 1) return dated[0];
-  if (dated.length > 1) return dated.find((line) => !mobile || !line.mobile || line.mobile.replace(/\D/g, "") === mobile.replace(/\D/g, "")) ?? dated[0];
-  if (pool.length === 1) return pool[0];
-  return pool.find((line) => !mobile || !line.mobile || line.mobile.replace(/\D/g, "") === mobile.replace(/\D/g, ""));
+  return undefined;
+}
+
+function creditChoices(open: OpenCredit[], customer: string, mobile: string) {
+  return open
+    .filter((line) => creditRelation(customer, mobile, line.customer, line.mobile) !== "different")
+    .map((line) => ({ date: line.date, customer: line.customer, mobile: line.mobile, staff: line.staff, balance: line.balance }));
 }
 
 function creditKey(name: string, mobile = ""): string {
@@ -678,13 +685,13 @@ function creditKey(name: string, mobile = ""): string {
   return digits ? `${base}|${digits}` : base;
 }
 
-function foldCredits(
+function foldCreditState(
   closes: CashClose[],
-  moves: { taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date?: string | null }[],
+  moves: { id?: string; taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date?: string | null }[],
   names: Map<string, string>,
   asOf = "",
   _trustMovesFrom = "",
-): OpenRow[] {
+): { lines: OpenRow[]; unallocated: { id: string; name: string; mobile: string; amount: number; date: string; sourceDate: string; choices: { date: string; customer: string; mobile: string; balance: number }[] }[] } {
   const lines: OpenRow[] = [];
   const dated = moves
     .map((move) => ({ ...move, date: dayText(move.taken_on), sourceDate: dayText(move.source_date ?? "") }))
@@ -723,19 +730,20 @@ function foldCredits(
       );
     }
   }
-  const payments: { name: string; mobile: string; amount: number; date: string; sourceDate: string }[] = [];
+  const payments: { id: string; name: string; mobile: string; amount: number; date: string; sourceDate: string }[] = [];
   for (const date of dates) {
     const dayMoves = byDate.get(date) ?? [];
     const close = used.find((item) => item.date === date);
     const debits = dayMoves.filter((move) => move.kind === "debit");
     const fromMoves = debits.map((move) => ({
+      id: move.id ?? "",
       name: move.customer,
       mobile: move.mobile,
       amount: Number(move.amount) || 0,
       date,
       sourceDate: move.sourceDate,
     }));
-    const fromClose = (close?.creditPaid ?? []).map((item) => ({ name: item.name ?? "", mobile: "", amount: item.amount || 0, date, sourceDate: "" }));
+    const fromClose = (close?.creditPaid ?? []).map((item) => ({ id: "", name: item.name ?? "", mobile: "", amount: item.amount || 0, date, sourceDate: "" }));
     const covered = fromMoves.map((item) => ({ name: creditKey(item.name), amount: item.amount, used: false }));
     const extras = fromClose.filter((item) => {
       const hit = covered.find((row) => !row.used && row.name === creditKey(item.name) && row.amount === item.amount);
@@ -745,11 +753,27 @@ function foldCredits(
     });
     payments.push(...(fromMoves.length > 0 ? [...fromMoves, ...extras] : fromClose));
     for (const move of dayMoves.filter((item) => item.kind === "writeoff")) {
-      payments.push({ name: move.customer, mobile: move.mobile, amount: Number(move.amount) || 0, date, sourceDate: move.sourceDate });
+      payments.push({ id: move.id ?? "", name: move.customer, mobile: move.mobile, amount: Number(move.amount) || 0, date, sourceDate: move.sourceDate });
     }
   }
-  for (const item of payments) payOpenCredit(lines, item.name, item.amount, item.date, item.mobile, item.sourceDate);
-  return lines;
+  const matched = matchCredits(
+    lines.map((line) => ({ date: line.date, customer: line.customer, mobile: line.mobile, staff: line.staff, opened: line.opened, paid: 0, balance: line.opened })),
+    payments,
+  );
+  matched.lines.forEach((next, index) => {
+    lines[index].balance = next.balance;
+  });
+  return { lines, unallocated: matched.unallocated };
+}
+
+function foldCredits(
+  closes: CashClose[],
+  moves: { taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date?: string | null }[],
+  names: Map<string, string>,
+  asOf = "",
+  trustMovesFrom = "",
+): OpenRow[] {
+  return foldCreditState(closes, moves, names, asOf, trustMovesFrom).lines;
 }
 
 function earliestMove(dates: string[]): string {
@@ -760,6 +784,18 @@ function earliestMove(dates: string[]): string {
     if (!first || date < first) first = date;
   }
   return first;
+}
+
+async function creditState(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>) {
+  const bookRow = await sql<{ data: LedgerData | string }>`select data from centre_book where id = 'centre'`;
+  const book = bookRow[0] ? asJson(bookRow[0].data) : null;
+  const names = new Map((book?.employees ?? []).map((employee) => [employee.id, employee.name]));
+  const moves = await sql<{ id: string; taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date: string | null }>`
+    select id, taken_on::text as taken_on, customer, mobile, staff_name, kind, amount, source_date from customer_move order by created_at
+  `;
+  const state = foldCreditState(book?.cashCloses ?? [], moves, names, "", earliestMove(moves.map((move) => move.taken_on)));
+  const unallocated = state.unallocated.filter((item) => item.id);
+  return { unallocated };
 }
 
 async function openCredits(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>): Promise<OpenCredit[]> {
@@ -788,14 +824,17 @@ async function creditDesk(
     group by kind
   `;
   const open = await openCredits(sql);
+  const state = await creditState(sql);
   const credit = Number(mine.find((row) => row.kind === "credit")?.total ?? 0);
   const debit = Number(mine.find((row) => row.kind === "debit")?.total ?? 0);
+  const unallocated = state.unallocated;
   if (!admin) {
     return {
       role: "employee" as const,
       credit,
       debit,
       open,
+      unallocated,
       lines: [] as { id: string; date: string; staff: string; customer: string; mobile: string; kind: string; amount: number }[],
     };
   }
@@ -809,6 +848,7 @@ async function creditDesk(
     credit,
     debit,
     open,
+    unallocated,
     lines: lines.map((line) => ({
       id: line.id,
       date: String(line.taken_on).slice(0, 10),

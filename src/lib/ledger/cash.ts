@@ -38,6 +38,121 @@ export function creditGivenInMonth(closes: CashClose[], month: string): { employ
     .sort((a, b) => b.amount - a.amount);
 }
 
+
+export type CreditOpen = {
+  date: string;
+  customer: string;
+  mobile: string;
+  staff: string;
+  opened: number;
+  paid: number;
+  balance: number;
+};
+
+export type CreditPay = {
+  id?: string;
+  name: string;
+  mobile: string;
+  amount: number;
+  date: string;
+  sourceDate: string;
+};
+
+export type CreditChoice = {
+  date: string;
+  customer: string;
+  mobile: string;
+  balance: number;
+};
+
+export type UnallocatedPay = {
+  id: string;
+  name: string;
+  mobile: string;
+  amount: number;
+  date: string;
+  sourceDate: string;
+  choices: CreditChoice[];
+};
+
+export function normCreditName(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+export function normMobile(mobile: string): string {
+  return mobile.replace(/\D/g, "");
+}
+
+export function creditRelation(
+  payName: string,
+  payMobile: string,
+  lineName: string,
+  lineMobile: string,
+): "same" | "different" | "ambiguous" {
+  const left = normCreditName(payName);
+  const right = normCreditName(lineName);
+  if (!left || !right || left !== right) return "different";
+  const a = normMobile(payMobile);
+  const b = normMobile(lineMobile);
+  if (a && b) return a === b ? "same" : "different";
+  if (!a && !b) return "same";
+  return "ambiguous";
+}
+
+function openChoices(lines: CreditOpen[], name: string): CreditChoice[] {
+  return lines
+    .filter((line) => line.balance > 0 && normCreditName(line.customer) === normCreditName(name))
+    .map((line) => ({ date: line.date, customer: line.customer, mobile: line.mobile, balance: line.balance }));
+}
+
+function applyTo(lines: CreditOpen[], targets: CreditOpen[], left: number): number {
+  const ordered = [...targets].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  for (const line of ordered) {
+    if (left <= 0) break;
+    const take = Math.min(line.balance, left);
+    line.paid += take;
+    line.balance -= take;
+    left -= take;
+  }
+  return left;
+}
+
+export function matchCredits(
+  lines: CreditOpen[],
+  payments: CreditPay[],
+): { lines: CreditOpen[]; unallocated: UnallocatedPay[] } {
+  const open = lines.map((line) => ({ ...line }));
+  const unallocated: UnallocatedPay[] = [];
+  for (const payment of payments) {
+    let left = Math.round(payment.amount);
+    if (left <= 0) continue;
+    const still = () => open.filter((line) => line.balance > 0);
+    const related = still().filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) !== "different");
+    const same = related.filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) === "same");
+    const ambiguous = related.filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) === "ambiguous");
+    if (payment.sourceDate) {
+      const dated = same.filter((line) => line.date === payment.sourceDate);
+      if (dated.length === 1 || (dated.length > 1 && normMobile(payment.mobile))) {
+        left = applyTo(open, dated, left);
+      } else if (dated.length > 1) {
+        unallocated.push({ ...payment, id: payment.id ?? "", amount: left, choices: openChoices(open, payment.name) });
+        continue;
+      }
+      if (left > 0 && same.length > 0 && ambiguous.length === 0 && (normMobile(payment.mobile) || same.length === 1)) {
+        left = applyTo(open, same.filter((line) => line.balance > 0), left);
+      }
+    } else if (same.length === 1 && ambiguous.length === 0) {
+      left = applyTo(open, same, left);
+    } else if (same.length > 1 && normMobile(payment.mobile) && ambiguous.length === 0) {
+      left = applyTo(open, same, left);
+    }
+    if (left > 0) {
+      unallocated.push({ ...payment, id: payment.id ?? "", amount: left, choices: openChoices(open, payment.name) });
+    }
+  }
+  return { lines: open, unallocated };
+}
+
 export type UnpaidCreditLine = {
   date: string;
   customer: string;
@@ -52,57 +167,35 @@ export function unpaidCreditReport(
   staffName: (employeeId: string) => string,
 ): { lines: UnpaidCreditLine[]; listed: number; book: number } {
   const ordered = [...closes].sort((a, b) => (a.date < b.date ? -1 : 1));
-  const open: UnpaidCreditLine[] = [];
+  const opened: CreditOpen[] = [];
+  const payments: CreditPay[] = [];
   for (const close of ordered) {
     for (const item of close.creditGiven ?? []) {
       if (!item.amount) continue;
-      open.push({
+      opened.push({
         date: close.date,
         customer: (item.customer ?? "").trim(),
+        mobile: "",
         staff: item.employeeId ? staffName(item.employeeId) : "",
-        given: item.amount,
+        opened: item.amount,
         paid: 0,
         balance: item.amount,
       });
     }
     for (const payment of close.creditPaid ?? []) {
-      let left = payment.amount || 0;
-      if (left <= 0) continue;
-      const started = left;
-      const key = payment.name.trim().toLowerCase().replace(/\s+/g, " ");
-      const named = key ? open.filter((line) => line.customer.trim().toLowerCase().replace(/\s+/g, " ") === key && line.balance > 0) : [];
-      const targets = [...named.filter((line) => line.date === close.date), ...named.filter((line) => line.date !== close.date)];
-      for (const line of targets) {
-        if (left <= 0) break;
-        const take = Math.min(line.balance, left);
-        line.paid += take;
-        line.balance -= take;
-        left -= take;
-      }
-      if (left !== started) continue;
-      const sameDay = open.filter((line) => line.date === close.date && line.balance === left);
-      if (sameDay.length === 1) {
-        sameDay[0].paid += left;
-        sameDay[0].balance = 0;
-      }
+      if (!payment.amount) continue;
+      payments.push({ name: payment.name ?? "", mobile: "", amount: payment.amount, date: close.date, sourceDate: "" });
     }
   }
+  const matched = matchCredits(opened, payments);
   const latest = ordered.at(-1);
   const book = latest?.credits ?? 0;
-  let lines = open.filter((line) => line.balance > 0);
+  let lines = matched.lines
+    .filter((line) => line.balance > 0)
+    .map((line) => ({ date: line.date, customer: line.customer, staff: line.staff, given: line.opened, paid: line.paid, balance: line.balance }));
   const listed = lines.reduce((sum, line) => sum + line.balance, 0);
   if (book > listed) {
-    lines = [
-      ...lines,
-      {
-        date: latest?.date ?? "",
-        customer: "",
-        staff: "",
-        given: book - listed,
-        paid: 0,
-        balance: book - listed,
-      },
-    ];
+    lines = [...lines, { date: latest?.date ?? "", customer: "", staff: "", given: book - listed, paid: 0, balance: book - listed }];
   }
   return { lines, listed, book };
 }

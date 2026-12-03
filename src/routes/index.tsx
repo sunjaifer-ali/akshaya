@@ -25,6 +25,7 @@ function DeskPage() {
   const [advanceHeld, setAdvanceHeld] = useState(0);
   const [warnDays, setWarnDays] = useState(7);
   const [liveOpen, setLiveOpen] = useState<OpenCredit[] | null>(null);
+  const [unallocated, setUnallocated] = useState(0);
   const mounted = useMounted();
   const snap = centreSnapshot(
     book.employees,
@@ -81,6 +82,7 @@ function DeskPage() {
   const oldTotal = oldCredit.reduce((sum, line) => sum + line.balance, 0);
   const attention = diaryOpen > 0 ? [...review, { text: `Diary · ${diaryOpen} open`, tone: "warn" as const, to: "/diary" as const }] : review;
   if (advanceHeld > 0) attention.push({ text: `Advance still to serve ${inr(advanceHeld)}`, tone: "warn", to: "/credit" });
+  if (unallocated > 0) attention.push({ text: `Unallocated repayment ${unallocated}`, tone: "warn", to: "/credit" });
 
   useEffect(() => {
     if (!today) return;
@@ -91,7 +93,10 @@ function DeskPage() {
       .then((desk) => setAdvanceHeld(desk.held))
       .catch(() => undefined);
     void customerCreditDesk({ data: month })
-      .then((desk) => setLiveOpen(desk.open))
+      .then((desk) => {
+        setLiveOpen(desk.open);
+        setUnallocated(desk.unallocated?.length ?? 0);
+      })
       .catch(() => setLiveOpen(null));
   }, [today]);
 

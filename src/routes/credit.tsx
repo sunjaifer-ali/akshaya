@@ -5,7 +5,7 @@ import { MonthBar } from "@/components/month-bar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
-import { addAdvance, addCustomerMove, advanceDesk, creditRegister, customerCreditDesk, giveAdvanceService, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance } from "@/lib/centre.functions";
+import { addAdvance, addCustomerMove, advanceDesk, assignRepayment, creditRegister, customerCreditDesk, giveAdvanceService, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance } from "@/lib/centre.functions";
 import { downloadWorkbook } from "@/lib/excel";
 import { inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -37,6 +37,8 @@ function CreditPage() {
   const [credit, setCredit] = useState(0);
   const [debit, setDebit] = useState(0);
   const [open, setOpen] = useState<OpenCredit[]>([]);
+  const [unallocated, setUnallocated] = useState<{ id: string; name: string; amount: number; date: string; choices: { date: string; customer: string; mobile: string; balance: number }[] }[]>([]);
+  const [pickFor, setPickFor] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
@@ -52,6 +54,7 @@ function CreditPage() {
         setCredit(result.credit);
         setDebit(result.debit);
         setOpen(result.open);
+        setUnallocated(result.unallocated ?? []);
         setLines(result.lines);
       })
       .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Credit did not open."));
@@ -157,6 +160,47 @@ function CreditPage() {
       <section className="mt-4 rounded-xl border border-line bg-surface p-5">
         <h2 className="font-display text-2xl">Still unpaid</h2>
         {open.length === 0 ? <p className="mt-2 text-sm text-muted">Nobody owes money.</p> : null}
+        {unallocated.length > 0 ? (
+          <div className="mt-3 rounded-sm border border-line bg-bg p-3">
+            <p className="text-sm font-medium">Unallocated repayment</p>
+            <ul className="mt-2 divide-y divide-line">
+              {unallocated.map((item) => (
+                <li key={`${item.id}-${item.date}-${item.amount}`} className="py-2 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{item.name} · {formatDay(item.date)} · {inr(item.amount)} not placed</span>
+                    <Button size="sm" variant="secondary" onClick={() => setPickFor(item.id)}>Choose credit</Button>
+                  </div>
+                  {pickFor === item.id ? (
+                    <ul className="mt-2 space-y-1">
+                      {item.choices.map((choice) => (
+                        <li key={`${choice.customer}-${choice.mobile}-${choice.date}-${choice.balance}`}>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={pending}
+                            onClick={() => {
+                              setPending(true);
+                              void assignRepayment({ data: { id: item.id, customer: choice.customer, mobile: choice.mobile, creditDate: choice.date } })
+                                .then(() => {
+                                  setPickFor("");
+                                  setResult({ ok: true, message: "Payment placed on the chosen credit. The original amount and date are unchanged." });
+                                  load();
+                                })
+                                .catch((error: unknown) => setResult({ ok: false, message: error instanceof Error ? error.message : "That credit was not chosen." }))
+                                .finally(() => setPending(false));
+                            }}
+                          >
+                            {choice.customer} · {choice.mobile || "No mobile"} · {formatDay(choice.date)} · {inr(choice.balance)}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {byMonth(open).map((group) => (
           <div key={group.month}>
             <h3 className="mt-4 text-xs font-semibold tracking-widest text-faint">{formatMonth(group.month)}</h3>
@@ -211,7 +255,11 @@ function CreditPage() {
                     void addCustomerMove({
                       data: { kind: "debit", customer: line.customer, mobile: payMobile || line.mobile, amount: Number(payAmount), creditDate: line.date },
                     })
-                      .then(() => {
+                      .then((saved) => {
+                        if (saved && "needChoice" in saved && saved.needChoice) {
+                          setResult({ ok: false, message: "More than one credit matches. Pick the credit from the list." });
+                          return;
+                        }
                         setPayFor("");
                         setResult({ ok: true, message: "Payment successfully updated. The unpaid balance has changed." });
                         load();
