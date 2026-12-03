@@ -28,27 +28,37 @@ async function openStaffLogin(name: string, username: string, password: string) 
   const { auth } = await import("@/lib/auth/server");
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
-  const taken = await sql<{ id: string }>`select id from "user" where username = ${username} or email = ${centreEmail(username)} limit 1`;
-  if (taken[0]) throw new Error("That username is already used.");
-  const ctx = await auth.$context;
-  const hash = await ctx.password.hash(password);
-  const created = await ctx.internalAdapter.createUser({
-    email: centreEmail(username),
-    name,
-    emailVerified: true,
-  });
-  if (!created?.id) throw new Error("Could not create that sign-in.");
-  await ctx.internalAdapter.linkAccount({
-    userId: created.id,
-    providerId: "credential",
-    accountId: created.id,
-    password: hash,
-  });
-  await sql`update "user" set username = ${username}, "displayUsername" = ${username} where id = ${created.id}`;
-  await sql`delete from "session" where "userId" = ${created.id}`;
-  const { savePasswordCopy } = await import("@/lib/password-copy.server");
-  await savePasswordCopy(sql, created.id, password);
-  return created.id as string;
+  await sql`select pg_advisory_lock(hashtext(${`login:${username}`}))`;
+  try {
+    const taken = await sql<{ id: string }>`select id from "user" where username = ${username} or email = ${centreEmail(username)} limit 1`;
+    if (taken[0]) throw new Error("That username is already used.");
+    const ctx = await auth.$context;
+    const hash = await ctx.password.hash(password);
+    const created = await ctx.internalAdapter.createUser({
+      email: centreEmail(username),
+      name,
+      emailVerified: true,
+    });
+    if (!created?.id) throw new Error("Could not create that sign-in.");
+    const again = await sql<{ id: string }>`select id from "user" where (username = ${username} or email = ${centreEmail(username)}) and id <> ${created.id} limit 1`;
+    if (again[0]) {
+      await sql`delete from "user" where id = ${created.id}`;
+      throw new Error("That username is already used.");
+    }
+    await ctx.internalAdapter.linkAccount({
+      userId: created.id,
+      providerId: "credential",
+      accountId: created.id,
+      password: hash,
+    });
+    await sql`update "user" set username = ${username}, "displayUsername" = ${username} where id = ${created.id}`;
+    await sql`delete from "session" where "userId" = ${created.id}`;
+    const { savePasswordCopy } = await import("@/lib/password-copy.server");
+    await savePasswordCopy(sql, created.id, password);
+    return created.id as string;
+  } finally {
+    await sql`select pg_advisory_unlock(hashtext(${`login:${username}`}))`;
+  }
 }
 
 async function ensureStaffLogins() {
@@ -185,8 +195,27 @@ export const createEmployeeAccount = createServerFn({ method: "POST" })
     await ensureMemberRoles(sql);
     const userId = await openStaffLogin(data.name, data.username, data.password);
     await sql`insert into centre_member (user_id, role, name) values (${userId}, ${data.role}, ${data.name}) on conflict (user_id) do update set role = ${data.role}, name = ${data.name}`;
-    return { ok: true, username: data.username };
+    return { ok: true, username: data.username, userId };
   });
+
+export function staffLoginGaps(
+  employees: { id: string; name: string; userId?: string; active: boolean }[],
+  accounts: { userId: string; name: string; username: string; role: CentreRole }[],
+) {
+  const accountIds = new Set(accounts.map((account) => account.userId));
+  const linked = new Set(employees.map((employee) => employee.userId).filter((id): id is string => Boolean(id)));
+  const names = new Map<string, number>();
+  for (const employee of employees) {
+    const key = employee.name.trim().toLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  return {
+    staffWithoutLogin: employees.filter((employee) => !employee.userId || !accountIds.has(employee.userId)),
+    counterWithoutStaff: accounts.filter((account) => account.role === "employee" && !linked.has(account.userId)),
+    adminCloser: accounts.filter((account) => account.role === "admin" || account.role === "closer"),
+    ambiguousNames: [...names.entries()].filter(([, count]) => count > 1).map(([name]) => name),
+  };
+}
 
 export const changeAdminUsername = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

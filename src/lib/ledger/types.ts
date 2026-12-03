@@ -10,6 +10,7 @@ export type Employee = {
   basic: number;
   incentive: number;
   active: boolean;
+  userId?: string;
 };
 
 export type CollectionDay = {
