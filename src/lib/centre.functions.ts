@@ -2615,20 +2615,9 @@ export const listBackups = createServerFn({ method: "GET" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureBackupTable(sql);
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
     let note = "";
     try {
-      const saved = await sql.query<{ id: string }>(
-        `insert into centre_backup (id, taken_on, data)
-         select $1::text, $2::date, jsonb_build_object('kind', 'akshaya-thrikkadeeri-book', 'version', 2, 'book', data)
-         from centre_book
-         where id = 'centre'
-         on conflict (id) do update set data = excluded.data, created_at = now()
-         returning id`,
-        [day, day],
-      );
-      if (saved.length === 0) note = "No book is saved in Neon yet.";
-      await sql.query(`delete from centre_backup where taken_on < ($1::date - interval '2 days')`, [day]);
+      await keepDailyBackup(sql);
     } catch (error) {
       note = error instanceof Error ? error.message : "Today's copy was not saved.";
     }
@@ -2689,16 +2678,59 @@ async function keepDailyBackup(
 ) {
   await ensureBackupTable(sql);
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  let copy: FullCopy;
+  try {
+    copy = await readFullCopy();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Today's copy was not saved.";
+    console.error("[backup] copy not saved. The previous copy is unchanged.", message);
+    throw new Error(message);
+  }
   await sql.query(
     `insert into centre_backup (id, taken_on, data)
-     select $1::text, $2::date, jsonb_build_object('kind', 'akshaya-thrikkadeeri-book', 'version', 2, 'book', data)
-     from centre_book
-     where id = 'centre'
+     values ($1::text, $2::date, $3::jsonb)
      on conflict (id) do update set data = excluded.data, created_at = now()`,
-    [day, day],
+    [day, day, JSON.stringify(fullCopyPayload(copy))],
   );
   await sql.query(`delete from centre_backup where taken_on < ($1::date - interval '2 days')`, [day]);
   await trimStoredRows(sql);
+}
+
+type FullCopy = {
+  book: LedgerData;
+  services: unknown[];
+  credits: unknown[];
+  advances: unknown[];
+  diary: unknown[];
+};
+
+function fullCopyPayload(copy: FullCopy) {
+  if (!copy.book?.centreName) throw new Error("The centre book is not there.");
+  if (!Array.isArray(copy.services) || !Array.isArray(copy.credits) || !Array.isArray(copy.advances) || !Array.isArray(copy.diary)) {
+    throw new Error("A counter table did not load.");
+  }
+  return {
+    kind: "akshaya-thrikkadeeri-book",
+    version: 3,
+    book: copy.book,
+    services: copy.services,
+    credits: copy.credits,
+    advances: copy.advances,
+    diary: copy.diary,
+  };
+}
+
+async function readFullCopy(): Promise<FullCopy> {
+  return withTransaction(async (sql) => {
+    await sql.query(`set transaction isolation level repeatable read`);
+    const rows = await sql<{ data: LedgerData | string }>`select data from centre_book where id = 'centre'`;
+    const book = rows[0] ? asJson(rows[0].data) : null;
+    if (!book?.centreName) throw new Error("The centre book is not there.");
+    const records = await readArchiveRecords(sql);
+    const copy = { book, services: records.services, credits: records.credits, advances: records.advances, diary: records.diary };
+    fullCopyPayload(copy);
+    return copy;
+  });
 }
 
 async function trimStoredRows(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>) {
