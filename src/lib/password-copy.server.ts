@@ -4,12 +4,8 @@ import type { getSql } from "@/lib/db";
 type Sql = Awaited<ReturnType<typeof getSql>>;
 
 function key() {
-  const g = globalThis as typeof globalThis & { __centrePasswordKey?: string };
-  const secret = process.env.BETTER_AUTH_SECRET?.trim() || g.__centrePasswordKey;
-  if (!secret) {
-    g.__centrePasswordKey = randomBytes(32).toString("hex");
-    return createHash("sha256").update(g.__centrePasswordKey).digest();
-  }
+  const secret = process.env.BETTER_AUTH_SECRET?.trim();
+  if (!secret) throw new Error("Password copies are not kept. The app secret is missing.");
   return createHash("sha256").update(secret).digest();
 }
 

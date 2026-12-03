@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authClient, markDeskOpen } from "@/lib/auth/client";
-import { centreHasAdmin, claimAdmin, loginChoices, recordLogin, type LoginChoice } from "@/lib/centre.functions";
+import { centreHasAdmin, claimAdmin, loginChoices, recordLogin, signInChoice, type LoginChoice } from "@/lib/centre.functions";
 import { centreEmail, cleanUsername } from "@/lib/username";
 
 export const Route = createFileRoute("/login")({
@@ -27,7 +27,7 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const chosen = choices.find((person) => person.username === picked);
+  const chosen = choices.find((person) => person.choice === picked);
 
   useEffect(() => {
     void centreHasAdmin()
@@ -63,18 +63,19 @@ function LoginPage() {
         await recordLogin({ data: { screen: `${window.screen.width}×${window.screen.height}` } }).catch(() => undefined);
       } else {
         if (!chosen && choices.length > 0) throw new Error("Choose who is signing in.");
-        const loginName = chosen?.role === "admin" ? cleanUsername(username) : chosen?.username || cleanUsername(username);
-        if (chosen?.role === "admin" && loginName !== chosen.username) throw new Error("That username does not match the admin account.");
-        if (!loginName) throw new Error("Choose who is signing in.");
-        const result = await authClient.signIn.username({
-          username: loginName,
-          password,
-          rememberMe: false,
+        const result = await signInChoice({
+          data: {
+            choice: chosen?.choice,
+            username: chosen?.role === "admin" || choices.length === 0 ? cleanUsername(username) : "",
+            password,
+          },
         });
-        if (result.error) throw new Error(result.error.message ?? "Username or password is wrong.");
-        keepSessionToken(result.data?.token);
+        keepSessionToken(result.token);
         markDeskOpen();
         await recordLogin({ data: { screen: `${window.screen.width}×${window.screen.height}` } }).catch(() => undefined);
+        const home = result.role === "employee" ? "/counter" : result.role === "closer" ? "/closing" : "/";
+        window.location.assign(home);
+        return;
       }
       const home = chosen?.role === "employee" ? "/counter" : chosen?.role === "closer" ? "/closing" : "/";
       window.location.assign(home);
@@ -131,11 +132,15 @@ function LoginPage() {
                   }}
                 >
                   <option value="">Select a name</option>
-                  {choices.map((person) => (
-                    <option key={person.username} value={person.username}>
-                      {person.role === "admin" ? `${person.name} (Admin)` : person.role === "closer" ? `${person.name} (Closing)` : person.name}
+                  {choices.map((person, index) => {
+                    const same = choices.filter((item) => item.name === person.name && item.role === person.role).length;
+                    const mark = same > 1 ? ` · ${index + 1}` : "";
+                    return (
+                    <option key={person.choice} value={person.choice}>
+                      {person.role === "admin" ? `${person.name} (Admin)${mark}` : person.role === "closer" ? `${person.name} (Closing)${mark}` : `${person.name}${mark}`}
                     </option>
-                  ))}
+                    );
+                  })}
                 </select>
               </label>
             )}

@@ -4,6 +4,7 @@ import type { CashClose, CentrePayout, CollectionDay, LedgerData } from "@/lib/l
 import { PAYOUT_KINDS, withCategories } from "@/lib/ledger/types";
 import { addDays, isSunday } from "@/lib/ledger/dates";
 import { assertRestoreLists, refuseOversized } from "@/lib/restore-limit";
+import { canRevealPassword, passwordCopyIsPersistent, publicChoices, resolveLogin, type PublicChoice } from "@/lib/auth/login-guard";
 import { countStarted, emptyNotes, matchCredits, creditRelation, normCreditName, normMobile, type CreditOpen, type CreditPay } from "@/lib/ledger/cash";
 import { centreEmail, cleanUsername } from "@/lib/username";
 import { withTransaction } from "@/lib/db";
@@ -92,26 +93,75 @@ export const centreHasAdmin = createServerFn({ method: "GET" }).handler(async ()
   return { hasAdmin: Number(rows[0]?.count ?? 0) > 0 };
 });
 
-export type LoginChoice = { name: string; username: string; role: CentreRole };
+export type LoginChoice = PublicChoice;
 
 export const loginChoices = createServerFn({ method: "GET" }).handler(async () => {
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   await ensureUsernames(sql);
-  const rows = await sql<{ role: CentreRole; name: string; username: string | null; email: string | null }>`
-    select m.role, m.name, u.username, u.email
+  const rows = await sql<{ userId: string; role: CentreRole; name: string }>`
+    select m.user_id as "userId", m.role, m.name
     from centre_member m
-    left join "user" u on u.id = m.user_id
     order by case m.role when 'admin' then 0 when 'closer' then 1 else 2 end, lower(m.name)
   `;
-  return rows
-    .map((row) => ({
-      role: row.role,
-      name: row.name || "Account",
-      username: (row.username || (row.email ?? "").split("@")[0] || "").trim().toLowerCase(),
-    }))
-    .filter((row) => row.username);
+  const secret = process.env.BETTER_AUTH_SECRET?.trim() || "centre-login-choice";
+  return publicChoices(rows.map((row) => ({ userId: row.userId, name: row.name, role: row.role })), secret);
 });
+
+export const signInChoice = createServerFn({ method: "POST" })
+  .validator((input: { choice?: string; username?: string; password?: string }) => ({
+    choice: String(input?.choice ?? "").trim(),
+    username: String(input?.username ?? "").trim().toLowerCase(),
+    password: String(input?.password ?? ""),
+  }))
+  .handler(async ({ data }) => {
+    if (!data.password) throw new Error("Username or password is wrong.");
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const rows = await sql<{ userId: string; name: string; username: string | null; role: CentreRole }>`
+      select m.user_id as "userId", m.name, u.username, m.role
+      from centre_member m
+      left join "user" u on u.id = m.user_id
+    `;
+    const secret = process.env.BETTER_AUTH_SECRET?.trim() || "centre-login-choice";
+    const { getRequest } = await import("@tanstack/react-start/server");
+    const { assertLoginAllowed, clearLoginFailures, limitKey, noteLoginFailure } = await import("@/lib/auth/login-limit.server");
+    const { choiceKey } = await import("@/lib/auth/login-guard");
+    const headers = getRequest()?.headers ?? new Headers();
+    let account: ReturnType<typeof resolveLogin>;
+    try {
+      account = resolveLogin(
+        rows.map((row) => ({ userId: row.userId, name: row.name, username: (row.username || "").toLowerCase(), role: row.role })),
+        data,
+        secret,
+      );
+    } catch {
+      const probe = choiceKey(data.choice || data.username || "unknown", secret);
+      try {
+        await assertLoginAllowed(probe, headers);
+      } catch {
+        throw new Error("Username or password is wrong.");
+      }
+      await noteLoginFailure(probe, headers).catch(() => undefined);
+      throw new Error("Username or password is wrong.");
+    }
+    const key = limitKey(account.userId);
+    try {
+      await assertLoginAllowed(key, headers);
+    } catch (error) {
+      if (error instanceof Error && error.message === "Username or password is wrong.") throw error;
+      throw new Error("Username or password is wrong.");
+    }
+    try {
+      const { auth } = await import("@/lib/auth/server");
+      const signed = await auth.api.signInUsername({ body: { username: account.username, password: data.password, rememberMe: false } });
+      await clearLoginFailures(key, headers).catch(() => undefined);
+      return { token: signed.token, role: account.role };
+    } catch {
+      await noteLoginFailure(key, headers).catch(() => undefined);
+      throw new Error("Username or password is wrong.");
+    }
+  });
 
 export const claimAdmin = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -301,8 +351,9 @@ export const revealStaffPassword = createServerFn({ method: "POST" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const rows = await sql<{ role: CentreRole }>`select role from centre_member where user_id = ${userId}`;
-    if (rows[0]?.role !== "employee" && rows[0]?.role !== "closer") throw new Error("Only a staff or closing password can be shown.");
+    if (!canRevealPassword(rows[0]?.role)) throw new Error("Only a staff or closing password can be shown.");
     const { readPasswordCopy } = await import("@/lib/password-copy.server");
+    if (!passwordCopyIsPersistent()) throw new Error("Password copies are not kept. The app secret is missing.");
     const password = await readPasswordCopy(sql, userId);
     return { password };
   });
