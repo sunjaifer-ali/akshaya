@@ -1,9 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { ChartFrame } from "@/components/chart-frame";
-import { chartColors } from "@/lib/chart-colors";
 import { cn } from "@/lib/cn";
 import { inr, signedInr } from "@/lib/format";
 import { diaryDesk, advanceDesk, customerCreditDesk, type OpenCredit } from "@/lib/centre.functions";
@@ -14,6 +12,8 @@ import { useLedger } from "@/lib/ledger/store";
 import type { CashClose, CollectionDay, Employee, LeaveMark } from "@/lib/ledger/types";
 import { useMounted } from "@/lib/use-mounted";
 import { useTodayKey } from "@/lib/use-today";
+
+const DeskChart = lazy(() => import("@/components/desk-chart").then((mod) => ({ default: mod.DeskChart })));
 
 export const Route = createFileRoute("/")({ component: DeskPage });
 
@@ -161,18 +161,9 @@ function DeskPage() {
           <div className="print-chart relative mt-3 h-52 w-full min-w-0 shrink-0 overflow-hidden">
             {mounted ? (
               <ChartFrame>
-                <ResponsiveContainer width="100%" height={208} minWidth={0}>
-                  <BarChart data={points} barCategoryGap={8}>
-                    <XAxis dataKey="label" tick={{ fill: chartColors.faint, fontSize: 12 }} axisLine={false} tickLine={false} />
-                    <YAxis hide />
-                    <Tooltip
-                      cursor={{ fill: chartColors.line }}
-                      formatter={(value) => [inr(Number(value)), "Collection"]}
-                      contentStyle={{ border: `1px solid ${chartColors.line}`, borderRadius: 8, background: chartColors.surface }}
-                    />
-                    <Bar dataKey="amount" fill={chartColors.accent} radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <Suspense fallback={null}>
+                  <DeskChart points={points} />
+                </Suspense>
               </ChartFrame>
             ) : null}
           </div>

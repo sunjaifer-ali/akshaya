@@ -1927,7 +1927,7 @@ export const addServiceEntry = createServerFn({ method: "POST" })
       const sql = await getSql();
       const fresh = await sql<{ data: LedgerData | string }>`select data from centre_book where id = 'centre'`;
       const book = fresh[0] ? asJson(fresh[0].data) : null;
-      if (book?.centreName) await keepDailyBackup(sql, book);
+      if (book?.centreName) await backupOnceToday(sql, book);
     } catch {
       // A backup problem must not block the charge.
     }
@@ -2833,6 +2833,17 @@ export const restoreBackup = createServerFn({ method: "POST" })
     });
     return { book: saved, touches: {} } satisfies SharedBook;
   });
+
+async function backupOnceToday(
+  sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>,
+  book?: LedgerData,
+) {
+  await ensureBackupTable(sql);
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const existing = await sql<{ id: string }>`select id from centre_backup where id = ${day} limit 1`;
+  if (existing.length > 0) return;
+  await keepDailyBackup(sql, book);
+}
 
 async function keepDailyBackup(
   sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>,

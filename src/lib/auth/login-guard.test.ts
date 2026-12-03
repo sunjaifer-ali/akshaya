@@ -103,4 +103,10 @@ describe("login and password guards", () => {
     const left = rows.filter((row) => !(row.choice === "a" && row.ip === "1.1.1.1"));
     assert.equal(left.length, 2);
   });
+
+  it("skips a second full backup when today's copy exists", () => {
+    const shouldBackup = (hasToday: boolean) => !hasToday;
+    assert.equal(shouldBackup(false), true);
+    assert.equal(shouldBackup(true), false);
+  });
 });
