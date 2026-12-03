@@ -139,10 +139,10 @@ export const signInChoice = createServerFn({ method: "POST" })
       const probe = choiceKey(data.choice || data.username || "unknown", secret);
       try {
         await assertLoginAllowed(probe, headers);
+        await noteLoginFailure(probe, headers);
       } catch {
         throw new Error("Username or password is wrong.");
       }
-      await noteLoginFailure(probe, headers).catch(() => undefined);
       throw new Error("Username or password is wrong.");
     }
     const key = limitKey(account.userId);
@@ -158,7 +158,11 @@ export const signInChoice = createServerFn({ method: "POST" })
       await clearLoginFailures(key, headers).catch(() => undefined);
       return { token: signed.token, role: account.role };
     } catch {
-      await noteLoginFailure(key, headers).catch(() => undefined);
+      try {
+        await noteLoginFailure(key, headers);
+      } catch {
+        throw new Error("Username or password is wrong.");
+      }
       throw new Error("Username or password is wrong.");
     }
   });

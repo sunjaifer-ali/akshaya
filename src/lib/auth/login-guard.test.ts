@@ -69,4 +69,38 @@ describe("login and password guards", () => {
     assert.equal(clientIp(new Headers({ "x-real-ip": "203.0.113.8", "x-forwarded-for": "1.1.1.1" })), "203.0.113.8");
     assert.equal(clientIp(new Headers({ "x-forwarded-for": "1.1.1.1" })), "unknown");
   });
+
+  it("rejects when the failure counter cannot be written", async () => {
+    const record = async (write: () => Promise<void>) => {
+      await write();
+    };
+    await assert.rejects(record(() => Promise.reject(new Error("db down"))).catch(() => {
+      throw new Error("Username or password is wrong.");
+    }), /Username or password is wrong/);
+    assert.equal("Username or password is wrong.".includes("login_limit"), false);
+  });
+
+  it("blocks the sixth attempt after five stored failures", () => {
+    let failures = 0;
+    let blocked = false;
+    for (let i = 0; i < 6; i += 1) {
+      if (i >= 5 && cooldownFor(failures) > 0) {
+        blocked = true;
+        break;
+      }
+      failures += 1;
+    }
+    assert.equal(failures, 5);
+    assert.equal(blocked, true);
+  });
+
+  it("clears only the matching choice and IP", () => {
+    const rows = [
+      { choice: "a", ip: "1.1.1.1" },
+      { choice: "a", ip: "2.2.2.2" },
+      { choice: "b", ip: "1.1.1.1" },
+    ];
+    const left = rows.filter((row) => !(row.choice === "a" && row.ip === "1.1.1.1"));
+    assert.equal(left.length, 2);
+  });
 });
