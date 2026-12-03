@@ -423,16 +423,15 @@ export const assignRepayment = createServerFn({ method: "POST" })
       const due = open.filter(
         (line) =>
           line.date === data.creditDate &&
-          normCreditName(line.customer) === normCreditName(data.customer) &&
-          normMobile(line.mobile) === normMobile(data.mobile),
+          creditRelation(data.customer, data.mobile, line.customer, line.mobile) !== "different",
       );
-      if (due.length !== 1) throw new Error("Pick one credit. More than one matches.");
+      if (due.length !== 1) throw new Error("These credits cannot be told apart. The payment was not placed.");
       const chosen = due[0];
       const member = await sql<{ name: string }>`select name from centre_member where user_id = ${context.userId}`;
       const staff = (member[0]?.name || "Admin").trim().slice(0, 80);
-      await sql`update customer_move set customer = ${chosen.customer}, mobile = ${chosen.mobile || data.mobile}, source_date = ${chosen.date} where id = ${data.id}`;
+      await sql`update customer_move set source_date = ${chosen.date} where id = ${data.id}`;
       await sql`insert into centre_diary (id, for_date, note, customer, mobile, user_id, staff_name)
-        values (${crypto.randomUUID()}, ${String(row.taken_on).slice(0, 10)}, ${`Repayment of ${row.amount} on ${String(row.taken_on).slice(0, 10)} reassigned from ${row.customer} to ${chosen.customer}, source ${chosen.date}. Amount and date unchanged.`}, ${chosen.customer}, ${chosen.mobile}, ${context.userId}, ${staff})`;
+        values (${crypto.randomUUID()}, ${String(row.taken_on).slice(0, 10)}, ${`Staff confirmed repayment of ${row.amount} on ${String(row.taken_on).slice(0, 10)} for ${row.customer} against the credit dated ${chosen.date}. Amount and date unchanged.`}, ${row.customer}, ${row.mobile}, ${context.userId}, ${staff})`;
       await rollCreditDay(sql, String(row.taken_on).slice(0, 10));
     });
     return { ok: true };
@@ -691,7 +690,7 @@ function foldCreditState(
   names: Map<string, string>,
   asOf = "",
   _trustMovesFrom = "",
-): { lines: OpenRow[]; unallocated: { id: string; name: string; mobile: string; amount: number; date: string; sourceDate: string; choices: { date: string; customer: string; mobile: string; balance: number }[] }[] } {
+): { lines: OpenRow[]; unallocated: { id: string; name: string; mobile: string; amount: number; date: string; sourceDate: string; reason: string; choices: { date: string; customer: string; mobile: string; balance: number }[] }[] } {
   const lines: OpenRow[] = [];
   const dated = moves
     .map((move) => ({ ...move, date: dayText(move.taken_on), sourceDate: dayText(move.source_date ?? "") }))

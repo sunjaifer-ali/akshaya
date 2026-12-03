@@ -25,7 +25,7 @@ function DeskPage() {
   const [advanceHeld, setAdvanceHeld] = useState(0);
   const [warnDays, setWarnDays] = useState(7);
   const [liveOpen, setLiveOpen] = useState<OpenCredit[] | null>(null);
-  const [unallocated, setUnallocated] = useState(0);
+  const [unallocated, setUnallocated] = useState<{ name: string; amount: number; date: string; reason: string }[]>([]);
   const mounted = useMounted();
   const snap = centreSnapshot(
     book.employees,
@@ -82,7 +82,13 @@ function DeskPage() {
   const oldTotal = oldCredit.reduce((sum, line) => sum + line.balance, 0);
   const attention = diaryOpen > 0 ? [...review, { text: `Diary · ${diaryOpen} open`, tone: "warn" as const, to: "/diary" as const }] : review;
   if (advanceHeld > 0) attention.push({ text: `Advance still to serve ${inr(advanceHeld)}`, tone: "warn", to: "/credit" });
-  if (unallocated > 0) attention.push({ text: `Unallocated repayment ${unallocated}`, tone: "warn", to: "/credit" });
+  for (const item of unallocated) {
+    attention.push({
+      text: `${item.name} · ${inr(item.amount)} on ${formatDay(item.date)} not placed. ${item.reason}`,
+      tone: "warn",
+      to: "/credit",
+    });
+  }
 
   useEffect(() => {
     if (!today) return;
@@ -95,7 +101,7 @@ function DeskPage() {
     void customerCreditDesk({ data: month })
       .then((desk) => {
         setLiveOpen(desk.open);
-        setUnallocated(desk.unallocated?.length ?? 0);
+        setUnallocated((desk.unallocated ?? []).map((item) => ({ name: item.name, amount: item.amount, date: item.date, reason: item.reason })));
       })
       .catch(() => setLiveOpen(null));
   }, [today]);
@@ -212,8 +218,8 @@ function DeskPage() {
         <h2 className="font-display text-2xl">Needs attention</h2>
         {attention.length > 0 ? (
           <ul className="mt-2 divide-y divide-line">
-            {attention.map((item) => (
-              <li key={item.text}>
+            {attention.map((item, index) => (
+              <li key={`${item.text}-${index}`}>
                 <ReviewLink item={item} />
               </li>
             ))}

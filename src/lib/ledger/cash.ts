@@ -72,6 +72,7 @@ export type UnallocatedPay = {
   amount: number;
   date: string;
   sourceDate: string;
+  reason: string;
   choices: CreditChoice[];
 };
 
@@ -99,12 +100,6 @@ export function creditRelation(
   return "ambiguous";
 }
 
-function openChoices(lines: CreditOpen[], name: string): CreditChoice[] {
-  return lines
-    .filter((line) => line.balance > 0 && normCreditName(line.customer) === normCreditName(name))
-    .map((line) => ({ date: line.date, customer: line.customer, mobile: line.mobile, balance: line.balance }));
-}
-
 function applyTo(lines: CreditOpen[], targets: CreditOpen[], left: number): number {
   const ordered = [...targets].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   for (const line of ordered) {
@@ -117,6 +112,23 @@ function applyTo(lines: CreditOpen[], targets: CreditOpen[], left: number): numb
   return left;
 }
 
+function openChoices(lines: CreditOpen[], name: string, mobile: string): CreditChoice[] {
+  return lines
+    .filter((line) => line.balance > 0 && creditRelation(name, mobile, line.customer, line.mobile) !== "different")
+    .filter((line, _index, all) => all.filter((other) => other.date === line.date && normMobile(other.mobile) === normMobile(line.mobile)).length === 1)
+    .map((line) => ({ date: line.date, customer: line.customer, mobile: line.mobile, balance: line.balance }));
+}
+
+function holdReason(name: string, mobile: string, lines: CreditOpen[]): string {
+  const named = lines.filter((line) => line.balance > 0 && normCreditName(line.customer) === normCreditName(name));
+  if (named.length === 0) return "No open credit matches this name.";
+  const twins = named.filter((line, _index, all) => !normMobile(line.mobile) && all.filter((other) => other.date === line.date && !normMobile(other.mobile)).length > 1);
+  if (twins.length > 0) return "Two credits have the same name and date and no mobile. They cannot be told apart.";
+  if (normMobile(mobile) && named.some((line) => !normMobile(line.mobile))) return "Credit has no mobile. Confirm which credit this payment is for.";
+  if (named.length > 1) return "More than one credit has this name. Pick the credit.";
+  return "Confirm the credit before this payment is placed.";
+}
+
 export function matchCredits(
   lines: CreditOpen[],
   payments: CreditPay[],
@@ -127,27 +139,25 @@ export function matchCredits(
     let left = Math.round(payment.amount);
     if (left <= 0) continue;
     const still = () => open.filter((line) => line.balance > 0);
-    const related = still().filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) !== "different");
-    const same = related.filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) === "same");
-    const ambiguous = related.filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) === "ambiguous");
+    const possible = () => still().filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) !== "different");
+    const same = () => possible().filter((line) => creditRelation(payment.name, payment.mobile, line.customer, line.mobile) === "same");
     if (payment.sourceDate) {
-      const dated = same.filter((line) => line.date === payment.sourceDate);
-      if (dated.length === 1 || (dated.length > 1 && normMobile(payment.mobile))) {
-        left = applyTo(open, dated, left);
-      } else if (dated.length > 1) {
-        unallocated.push({ ...payment, id: payment.id ?? "", amount: left, choices: openChoices(open, payment.name) });
+      const dated = possible().filter((line) => line.date === payment.sourceDate);
+      if (dated.length === 1) left = applyTo(open, dated, left);
+      else if (dated.length > 1) {
+        unallocated.push({ ...payment, id: payment.id ?? "", amount: left, reason: holdReason(payment.name, payment.mobile, open), choices: [] });
         continue;
       }
-      if (left > 0 && same.length > 0 && ambiguous.length === 0 && (normMobile(payment.mobile) || same.length === 1)) {
-        left = applyTo(open, same.filter((line) => line.balance > 0), left);
-      }
-    } else if (same.length === 1 && ambiguous.length === 0) {
-      left = applyTo(open, same, left);
-    } else if (same.length > 1 && normMobile(payment.mobile) && ambiguous.length === 0) {
-      left = applyTo(open, same, left);
     }
+    if (left > 0 && same().length === 1 && possible().length === 1) left = applyTo(open, same(), left);
     if (left > 0) {
-      unallocated.push({ ...payment, id: payment.id ?? "", amount: left, choices: openChoices(open, payment.name) });
+      unallocated.push({
+        ...payment,
+        id: payment.id ?? "",
+        amount: left,
+        reason: holdReason(payment.name, payment.mobile, open),
+        choices: openChoices(open, payment.name, payment.mobile),
+      });
     }
   }
   return { lines: open, unallocated };

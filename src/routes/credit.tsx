@@ -37,7 +37,7 @@ function CreditPage() {
   const [credit, setCredit] = useState(0);
   const [debit, setDebit] = useState(0);
   const [open, setOpen] = useState<OpenCredit[]>([]);
-  const [unallocated, setUnallocated] = useState<{ id: string; name: string; amount: number; date: string; choices: { date: string; customer: string; mobile: string; balance: number }[] }[]>([]);
+  const [unallocated, setUnallocated] = useState<{ id: string; name: string; amount: number; date: string; reason: string; choices: { date: string; customer: string; mobile: string; balance: number }[] }[]>([]);
   const [pickFor, setPickFor] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [notice, setNotice] = useState("");
@@ -167,8 +167,11 @@ function CreditPage() {
               {unallocated.map((item) => (
                 <li key={`${item.id}-${item.date}-${item.amount}`} className="py-2 text-sm">
                   <div className="flex items-center justify-between gap-3">
-                    <span>{item.name} · {formatDay(item.date)} · {inr(item.amount)} not placed</span>
-                    <Button size="sm" variant="secondary" onClick={() => setPickFor(item.id)}>Choose credit</Button>
+                    <span>
+                      {item.name} · {formatDay(item.date)} · {inr(item.amount)} not placed
+                      <span className="mt-0.5 block text-xs text-faint">{item.reason}</span>
+                    </span>
+                    {item.choices.length > 0 ? <Button size="sm" variant="secondary" onClick={() => setPickFor(item.id)}>Choose credit</Button> : null}
                   </div>
                   {pickFor === item.id ? (
                     <ul className="mt-2 space-y-1">
