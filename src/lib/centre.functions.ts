@@ -2704,6 +2704,36 @@ export const listBackups = createServerFn({ method: "GET" })
     };
   });
 
+export const backupHealth = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    await requireAdmin(context.userId);
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await ensureBackupTable(sql);
+    const rows = await sql<{ id: string; takenOn: string; createdAt: string; data: unknown }>`
+      select id, taken_on::text as "takenOn", created_at::text as "createdAt", data
+      from centre_backup order by taken_on desc, created_at desc limit 1
+    `;
+    const row = rows[0];
+    if (!row) return { present: false as const };
+    const data = asJson(row.data) as { version?: unknown; book?: unknown; services?: unknown; credits?: unknown; advances?: unknown; diary?: unknown } | null;
+    const parts = {
+      book: Boolean(data?.book && typeof data.book === "object"),
+      services: Array.isArray(data?.services),
+      credits: Array.isArray(data?.credits),
+      advances: Array.isArray(data?.advances),
+      diary: Array.isArray(data?.diary),
+    };
+    return {
+      present: true as const,
+      takenOn: String(row.takenOn || row.id || "").slice(0, 10),
+      createdAt: String(row.createdAt || ""),
+      version: Number(data?.version) || null,
+      parts,
+    };
+  });
+
 export const restoreBackup = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((id: string) => id.trim())

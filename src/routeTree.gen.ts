@@ -21,6 +21,7 @@ import { Route as ExpensesRouteImport } from './routes/expenses'
 import { Route as GpayRouteImport } from './routes/gpay'
 import { Route as LeaveRouteImport } from './routes/leave'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ManageRouteImport } from './routes/manage'
 import { Route as NoteRouteImport } from './routes/note'
 import { Route as PaymentsRouteImport } from './routes/payments'
 import { Route as ReportsRouteImport } from './routes/reports'
@@ -88,6 +89,11 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ManageRoute = ManageRouteImport.update({
+  id: '/manage',
+  path: '/manage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NoteRoute = NoteRouteImport.update({
   id: '/note',
   path: '/note',
@@ -132,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/gpay': typeof GpayRoute
   '/leave': typeof LeaveRoute
   '/login': typeof LoginRoute
+  '/manage': typeof ManageRoute
   '/note': typeof NoteRoute
   '/payments': typeof PaymentsRoute
   '/reports': typeof ReportsRoute
@@ -152,6 +159,7 @@ export interface FileRoutesByTo {
   '/gpay': typeof GpayRoute
   '/leave': typeof LeaveRoute
   '/login': typeof LoginRoute
+  '/manage': typeof ManageRoute
   '/note': typeof NoteRoute
   '/payments': typeof PaymentsRoute
   '/reports': typeof ReportsRoute
@@ -173,6 +181,7 @@ export interface FileRoutesById {
   '/gpay': typeof GpayRoute
   '/leave': typeof LeaveRoute
   '/login': typeof LoginRoute
+  '/manage': typeof ManageRoute
   '/note': typeof NoteRoute
   '/payments': typeof PaymentsRoute
   '/reports': typeof ReportsRoute
@@ -195,6 +204,7 @@ export interface FileRouteTypes {
     | '/gpay'
     | '/leave'
     | '/login'
+    | '/manage'
     | '/note'
     | '/payments'
     | '/reports'
@@ -215,6 +225,7 @@ export interface FileRouteTypes {
     | '/gpay'
     | '/leave'
     | '/login'
+    | '/manage'
     | '/note'
     | '/payments'
     | '/reports'
@@ -235,6 +246,7 @@ export interface FileRouteTypes {
     | '/gpay'
     | '/leave'
     | '/login'
+    | '/manage'
     | '/note'
     | '/payments'
     | '/reports'
@@ -256,6 +268,7 @@ export interface RootRouteChildren {
   GpayRoute: typeof GpayRoute
   LeaveRoute: typeof LeaveRoute
   LoginRoute: typeof LoginRoute
+  ManageRoute: typeof ManageRoute
   NoteRoute: typeof NoteRoute
   PaymentsRoute: typeof PaymentsRoute
   ReportsRoute: typeof ReportsRoute
@@ -350,6 +363,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/manage': {
+      id: '/manage'
+      path: '/manage'
+      fullPath: '/manage'
+      preLoaderRoute: typeof ManageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/note': {
       id: '/note'
       path: '/note'
@@ -408,6 +428,7 @@ const rootRouteChildren: RootRouteChildren = {
   GpayRoute: GpayRoute,
   LeaveRoute: LeaveRoute,
   LoginRoute: LoginRoute,
+  ManageRoute: ManageRoute,
   NoteRoute: NoteRoute,
   PaymentsRoute: PaymentsRoute,
   ReportsRoute: ReportsRoute,
