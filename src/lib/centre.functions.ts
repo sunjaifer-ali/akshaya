@@ -3,6 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import type { CashClose, CentrePayout, CollectionDay, LedgerData } from "@/lib/ledger/types";
 import { PAYOUT_KINDS, withCategories } from "@/lib/ledger/types";
 import { addDays, isSunday } from "@/lib/ledger/dates";
+import { assertRestoreLists, refuseOversized } from "@/lib/restore-limit";
 import { countStarted, emptyNotes, matchCredits, creditRelation, normCreditName, normMobile, type CreditOpen, type CreditPay } from "@/lib/ledger/cash";
 import { centreEmail, cleanUsername } from "@/lib/username";
 import { withTransaction } from "@/lib/db";
@@ -2653,6 +2654,7 @@ export const importCentreArchive = createServerFn({ method: "POST" })
     const file = (data ?? {}) as { book?: unknown; services?: unknown; credits?: unknown; advances?: unknown; diary?: unknown };
     const book = archiveBook(file.book ?? data);
     if (!book) throw new Error("That file is not a centre book.");
+    assertRestoreLists({ services: file.services, credits: file.credits, advances: file.advances, diary: file.diary, payouts: book.payouts });
     const saved = await withTransaction(async (sql) => {
       await ensureServiceTable(sql);
       await ensureCustomerTable(sql);
@@ -2715,6 +2717,13 @@ export const restoreBackup = createServerFn({ method: "POST" })
     const wrapped = archiveFile(stored);
     const book = archiveBook(wrapped?.book ?? stored);
     if (!book) throw new Error("That copy is not there.");
+    assertRestoreLists({
+      services: wrapped?.services,
+      credits: wrapped?.credits,
+      advances: wrapped?.advances,
+      diary: wrapped?.diary,
+      payouts: book.payouts,
+    });
     const saved = await withTransaction(async (sql) => {
       await ensureServiceTable(sql);
       await ensureCustomerTable(sql);
@@ -3039,6 +3048,7 @@ async function readArchiveRecords(sql: SqlClient) {
 }
 
 async function replaceServices(sql: SqlClient, rows: unknown[], fallbackUser: string, wipe = true) {
+  refuseOversized("services", rows);
   if (wipe) await sql`delete from service_entry`;
   for (const item of rows.slice(0, 20000)) {
     const row = item as Record<string, unknown>;
@@ -3055,6 +3065,7 @@ async function replaceServices(sql: SqlClient, rows: unknown[], fallbackUser: st
 }
 
 async function replaceCredits(sql: SqlClient, rows: unknown[], fallbackUser: string, wipe = true) {
+  refuseOversized("credits", rows);
   if (wipe) await sql`delete from customer_move`;
   for (const item of rows.slice(0, 20000)) {
     const row = item as Record<string, unknown>;
@@ -3070,6 +3081,7 @@ async function replaceCredits(sql: SqlClient, rows: unknown[], fallbackUser: str
 }
 
 async function replaceAdvances(sql: SqlClient, rows: unknown[], fallbackUser: string, wipe = true) {
+  refuseOversized("advances", rows);
   if (wipe) await sql`delete from customer_advance`;
   for (const item of rows.slice(0, 20000)) {
     const row = item as Record<string, unknown>;
@@ -3085,6 +3097,7 @@ async function replaceAdvances(sql: SqlClient, rows: unknown[], fallbackUser: st
 }
 
 async function replacePayouts(sql: SqlClient, rows: CentrePayout[], fallbackUser: string) {
+  refuseOversized("payouts", rows);
   await sql`delete from centre_payout`;
   for (const row of rows.slice(0, 20000)) {
     const date = isoDay(row.date);
@@ -3097,6 +3110,7 @@ async function replacePayouts(sql: SqlClient, rows: CentrePayout[], fallbackUser
 }
 
 async function replaceDiary(sql: SqlClient, rows: unknown[], fallbackUser: string, wipe = true) {
+  refuseOversized("diary", rows);
   if (wipe) await sql`delete from centre_diary`;
   for (const item of rows.slice(0, 20000)) {
     const row = item as Record<string, unknown>;
