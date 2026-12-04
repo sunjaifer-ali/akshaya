@@ -1,0 +1,36 @@
+export type CreditLine = { id: string; opened: number; paid: number; balance: number };
+
+export function applyRepayment(line: CreditLine, amount: number): CreditLine {
+  const take = Math.round(amount);
+  if (!Number.isFinite(take) || take <= 0) throw new Error("Enter the amount.");
+  if (take > line.balance) throw new Error("That customer does not owe this much. Pick the credit.");
+  return { ...line, paid: line.paid + take, balance: line.balance - take };
+}
+
+export function combineCreditPayments(
+  credits: { id: string; customer: string; mobile: string; date: string; opened: number }[],
+  payments: { creditId?: string; name: string; mobile: string; amount: number; sourceDate?: string }[],
+): { id: string; balance: number }[] {
+  const lines = credits.map((credit) => ({ ...credit, balance: credit.opened }));
+  for (const payment of payments) {
+    if (payment.creditId) {
+      const line = lines.find((item) => item.id === payment.creditId);
+      if (!line || payment.amount > line.balance) continue;
+      line.balance -= payment.amount;
+      continue;
+    }
+    const dated = lines.filter(
+      (item) => item.balance > 0 && item.customer === payment.name && item.date === (payment.sourceDate || "") && item.mobile === payment.mobile,
+    );
+    if (dated.length !== 1 || payment.amount > dated[0].balance) continue;
+    dated[0].balance -= payment.amount;
+  }
+  return lines.map(({ id, balance }) => ({ id, balance }));
+}
+
+export function acceptRequest(seen: Set<string>, key: string): boolean {
+  if (!key) throw new Error("Pick the credit.");
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}

@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { acceptRequest, applyRepayment, combineCreditPayments } from "./credit-link.ts";
+import { checkClose } from "./cash.ts";
+
+describe("credit id repayments", () => {
+  it("fully repays one credit on the same day", () => {
+    const next = applyRepayment({ id: "c1", opened: 250, paid: 0, balance: 250 }, 250);
+    assert.equal(next.balance, 0);
+  });
+
+  it("keeps a partial balance", () => {
+    const next = applyRepayment({ id: "c1", opened: 250, paid: 0, balance: 250 }, 100);
+    assert.equal(next.balance, 150);
+  });
+
+  it("applies several partials only to the selected credit", () => {
+    const first = applyRepayment({ id: "c1", opened: 400, paid: 0, balance: 400 }, 100);
+    const second = applyRepayment(first, 50);
+    const other = { id: "c2", opened: 400, paid: 0, balance: 400 };
+    assert.equal(second.balance, 250);
+    assert.equal(other.balance, 400);
+  });
+
+  it("rejects too much, zero and negative", () => {
+    const line = { id: "c1", opened: 100, paid: 0, balance: 100 };
+    assert.throws(() => applyRepayment(line, 101));
+    assert.throws(() => applyRepayment(line, 0));
+    assert.throws(() => applyRepayment(line, -5));
+  });
+
+  it("uses the request key to stop a repeat", () => {
+    const seen = new Set<string>();
+    assert.equal(acceptRequest(seen, "req-1"), true);
+    assert.equal(acceptRequest(seen, "req-1"), false);
+    assert.equal(acceptRequest(seen, "req-2"), true);
+  });
+
+  it("keeps the closing formula", () => {
+    const notes = { n10: 0, n20: 0, n50: 0, n100: 0, n200: 0, n500: 10 };
+    const prev = { date: "2026-11-01", notes, eDistrict: 0, csc: 0, bank: 0, draft: false, accepted: true, creditGiven: [], creditPaid: [], fixed: 0 };
+    const day = { date: "2026-11-02", amount: 500, note: "Entered on the counter", personalGpay: 0, departmentGpay: 0, bankDepartment: 0 };
+    const today = { ...prev, date: "2026-11-02", notes: { ...notes, n500: 11 }, creditGiven: [{ amount: 200, customer: "Raju" }], creditPaid: [{ amount: 100, name: "Raju" }] };
+    const check = checkClose(today as never, [prev, today] as never, [day] as never, [], []);
+    assert.equal(check.difference, 100);
+  });
+
+  it("keeps an old unpaid credit selectable and mixes old and new payments", () => {
+    const credits = [
+      { id: "old-1", customer: "Raju", mobile: "999", date: "2026-11-01", opened: 1000 },
+      { id: "old-2", customer: "Raju", mobile: "999", date: "2026-11-01", opened: 400 },
+    ];
+    const afterOld = combineCreditPayments(credits, [
+      { name: "Raju", mobile: "999", amount: 200, sourceDate: "2026-11-01" },
+    ]);
+    assert.equal(afterOld.find((line) => line.id === "old-1")?.balance, 1000);
+    assert.equal(afterOld.find((line) => line.id === "old-2")?.balance, 400);
+    const mixed = combineCreditPayments(
+      [{ id: "old-1", customer: "Raju", mobile: "999", date: "2026-11-01", opened: 1000 }],
+      [
+        { name: "Raju", mobile: "999", amount: 200, sourceDate: "2026-11-01" },
+        { creditId: "old-1", name: "Raju", mobile: "999", amount: 300 },
+      ],
+    );
+    assert.equal(mixed[0].balance, 500);
+  });
+
+  it("does not move a new payment onto the other same-day credit", () => {
+    const lines = combineCreditPayments(
+      [
+        { id: "old-1", customer: "Raju", mobile: "999", date: "2026-11-01", opened: 1000 },
+        { id: "old-2", customer: "Raju", mobile: "999", date: "2026-11-01", opened: 400 },
+      ],
+      [{ creditId: "old-2", name: "Raju", mobile: "999", amount: 100 }],
+    );
+    assert.equal(lines.find((line) => line.id === "old-1")?.balance, 1000);
+    assert.equal(lines.find((line) => line.id === "old-2")?.balance, 300);
+  });
+});

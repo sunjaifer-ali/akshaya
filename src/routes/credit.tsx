@@ -30,6 +30,7 @@ function CreditPage() {
   const [writeFor, setWriteFor] = useState("");
   const [payAmount, setPayAmount] = useState("");
   const [payMobile, setPayMobile] = useState("");
+  const [payKey, setPayKey] = useState("");
   const [customer, setCustomer] = useState("");
   const [mobile, setMobile] = useState("");
   const [amount, setAmount] = useState("");
@@ -209,14 +210,13 @@ function CreditPage() {
             <h3 className="mt-4 text-xs font-semibold tracking-widest text-faint">{formatMonth(group.month)}</h3>
             <ul className="divide-y divide-line">
               {group.rows.map((line) => (
-            <li key={`${line.customer}-${line.mobile}-${line.date}-${line.balance}`} className="py-3 text-sm">
+            <li key={line.id} className="py-3 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <span>
                   {line.customer}
                   <span className="mt-0.5 block text-xs text-faint">
-                    {formatDay(line.date)}
+                    {line.id.slice(0, 8)} · {formatDay(line.date)} · opened {inr(line.opened)} · left {inr(line.balance)}
                     {line.staff ? ` · ${line.staff}` : ""}
-                    {line.mobile ? ` · ${line.mobile}` : " · No mobile yet"}
                   </span>
                 </span>
                 <span className="flex items-center gap-3">
@@ -225,7 +225,8 @@ function CreditPage() {
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                      setPayFor(`${line.customer}|${line.date}`);
+                      setPayFor(line.id);
+                      setPayKey(crypto.randomUUID());
                       setWriteFor("");
                       setPayAmount(String(line.balance));
                       setPayMobile(line.mobile);
@@ -248,7 +249,7 @@ function CreditPage() {
                   ) : null}
                 </span>
               </div>
-              {payFor === `${line.customer}|${line.date}` ? (
+              {payFor === line.id ? (
                 <form
                   className="mt-2 grid gap-2 sm:grid-cols-[8rem_1fr_auto]"
                   onSubmit={(event) => {
@@ -256,7 +257,7 @@ function CreditPage() {
                     setPending(true);
                     setNotice("");
                     void addCustomerMove({
-                      data: { kind: "debit", customer: line.customer, mobile: payMobile || line.mobile, amount: Number(payAmount), creditDate: line.date },
+                      data: { kind: "debit", customer: line.customer, mobile: payMobile || line.mobile, amount: Number(payAmount), creditDate: line.date, creditId: line.id, requestKey: payKey },
                     })
                       .then((saved) => {
                         if (saved && "needChoice" in saved && saved.needChoice) {
