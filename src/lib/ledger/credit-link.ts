@@ -8,6 +8,7 @@ export function applyRepayment(line: CreditLine, amount: number): CreditLine {
 }
 
 export const CREDIT_PAID_EVENT = "akshaya-credit-paid";
+export const CREDIT_PAID_KEY = "akshaya-credit-paid";
 
 export function shouldSignalCreditPaid(committed: boolean): boolean {
   return committed;
@@ -16,6 +17,16 @@ export function shouldSignalCreditPaid(committed: boolean): boolean {
 export function signalCreditPaid(): void {
   if (typeof window === "undefined" || !shouldSignalCreditPaid(true)) return;
   window.dispatchEvent(new Event(CREDIT_PAID_EVENT));
+  try {
+    localStorage.setItem(CREDIT_PAID_KEY, String(Date.now()));
+  } catch {
+    // A private window can still refresh this tab from the event above.
+  }
+}
+
+export function todayCreditPaid(live: { amount: number }[] | null, stamp: { amount: number }[]): number {
+  const rows = live ?? stamp;
+  return rows.reduce((sum, row) => sum + (Math.round(Number(row.amount)) || 0), 0);
 }
 
 export function combineCreditPayments(

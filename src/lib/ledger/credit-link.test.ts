@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acceptRequest, applyRepayment, combineCreditPayments, creditOwing, shouldSignalCreditPaid } from "./credit-link.ts";
+import { acceptRequest, applyRepayment, combineCreditPayments, creditOwing, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
 import { checkClose } from "./cash.ts";
 
 describe("credit id repayments", () => {
@@ -97,5 +97,20 @@ describe("credit id repayments", () => {
       [{ name: "Raju", mobile: "888", amount: 200, sourceDate: "2026-11-01" }],
     );
     assert.equal(lines[0].balance, 1000);
+  });
+
+  it("uses the live repayment list once, not the old stamp as well", () => {
+    assert.equal(todayCreditPaid([{ amount: 100 }], [{ amount: 100 }]), 100);
+    assert.equal(todayCreditPaid([{ amount: 100 }, { amount: 50 }], [{ amount: 100 }]), 150);
+    assert.equal(todayCreditPaid(null, [{ amount: 100 }]), 100);
+    assert.equal(todayCreditPaid([], [{ amount: 100 }]), 0);
+    const notes = { n10: 0, n20: 0, n50: 0, n100: 0, n200: 0, n500: 10 };
+    const open = { date: "2026-12-01", notes, eDistrict: 0, csc: 0, bank: 0, draft: false, accepted: true, creditGiven: [], creditPaid: [], fixed: 0 };
+    const paid = todayCreditPaid([{ amount: 100 }], [{ amount: 0 }]);
+    const today = { ...open, date: "2026-12-02", bank: 300, creditGiven: [{ amount: 300, customer: "A" }], creditPaid: [{ amount: paid, name: "A" }] };
+    const day = { date: "2026-12-02", amount: 500, note: "Entered on the counter", personalGpay: 0, departmentGpay: 0, bankDepartment: 0 };
+    const check = checkClose(today as never, [open, today] as never, [day] as never, [], []);
+    assert.equal(check.creditPaid, 100);
+    assert.equal(check.difference, 0);
   });
 });

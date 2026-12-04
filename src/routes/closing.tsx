@@ -26,7 +26,7 @@ import { payoutKind, payoutLabel } from "@/lib/ledger/types";
 import { readDate } from "@/lib/search";
 import { useTodayKey } from "@/lib/use-today";
 import { useEffect, useState, type ReactNode } from "react";
-import { CREDIT_PAID_EVENT } from "@/lib/ledger/credit-link";
+import { CREDIT_PAID_EVENT, CREDIT_PAID_KEY } from "@/lib/ledger/credit-link";
 import { useRefresh } from "@/lib/use-refresh";
 
 export const Route = createFileRoute("/closing")({
@@ -138,9 +138,14 @@ function ClosingPage() {
     };
     window.addEventListener(CREDIT_PAID_EVENT, reload);
     window.addEventListener("focus", reload);
+    const onStore = (event: StorageEvent) => {
+      if (event.key === CREDIT_PAID_KEY) reload();
+    };
+    window.addEventListener("storage", onStore);
     return () => {
       window.removeEventListener(CREDIT_PAID_EVENT, reload);
       window.removeEventListener("focus", reload);
+      window.removeEventListener("storage", onStore);
     };
   }, [date, role]);
 
@@ -642,7 +647,7 @@ function CheckCard({
         {check.departmentGpay > 0 ? <Pair label="Personal department, personal account only" value={`−${inr(check.departmentGpay)}`} /> : null}
         {check.bankDepartment > 0 ? <Pair label="Department paid from the centre" value={`−${inr(check.bankDepartment)}`} /> : null}
         {check.creditGiven > 0 ? <Pair label="Credit given, not a shortage" value={`−${inr(check.creditGiven)}`} /> : null}
-        {check.creditPaid > 0 ? <Pair label="Credit repaid, not an excess" value={`+${inr(check.creditPaid)}`} /> : null}
+        <Pair label="Credit repaid, not an excess" value={`+${inr(check.creditPaid)}`} />
         {check.advanceIn > 0 ? <Pair label="Advance received, not an excess" value={`+${inr(check.advanceIn)}`} /> : null}
         {check.advanceServed > 0 ? <Pair label="Advance served, not a shortage" value={`−${inr(check.advanceServed)}`} /> : null}
         {check.cashIn > 0 ? <Pair label="Cash in, own bank, not income" value={`+${inr(check.cashIn)}`} /> : null}
