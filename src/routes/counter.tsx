@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRefresh } from "@/lib/use-refresh";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { signalCreditPaid } from "@/lib/ledger/credit-link";
 import { addAdvance, addCustomerMove, addServiceEntry, advanceDesk, customerCreditDesk, giveAdvanceService, removeServiceEntry, serviceDay, updateServiceEntry, type OpenAdvance, type OpenCredit, type ServiceLine } from "@/lib/centre.functions";
@@ -457,17 +458,15 @@ function CustomerLines({
                   </Button>
                 )}
                 {canDelete ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
+                  <ConfirmButton
+                    title={`Delete ${line.customer || "this charge"}?`}
+                    detail={`${line.service} · ${inr(line.amount)}. Today's collection will change.`}
+                    onConfirm={() => {
                       void removeServiceEntry({ data: line.id })
                         .then(() => onResult({ ok: true, message: "Charge successfully deleted." }))
                         .catch((error: unknown) => onResult({ ok: false, message: error instanceof Error ? error.message : "Charge not deleted." }));
                     }}
-                  >
-                    Delete
-                  </Button>
+                  />
                 ) : null}
               </div>
             </div>

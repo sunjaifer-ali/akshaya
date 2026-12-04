@@ -25,7 +25,11 @@ const STAFF_LOGINS = [
   { name: "Rubeena", username: "rubeena" },
 ] as const;
 
-export const DEFAULT_STAFF_PASSWORD = "Akshaya@1";
+function temporaryPassword(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return `Ak${[...bytes].map((byte) => alphabet[byte % alphabet.length]).join("")}`;
+}
 
 async function openStaffLogin(name: string, username: string, password: string) {
   const { auth } = await import("@/lib/auth/server");
@@ -73,7 +77,7 @@ async function ensureStaffLogins() {
     let userId = existing[0]?.id;
     if (!userId) {
       try {
-        userId = await openStaffLogin(person.name, person.username, DEFAULT_STAFF_PASSWORD);
+        userId = await openStaffLogin(person.name, person.username, temporaryPassword());
       } catch {
         const again = await sql<{ id: string }>`select id from "user" where username = ${person.username} or email = ${centreEmail(person.username)} limit 1`;
         userId = again[0]?.id;
@@ -318,13 +322,14 @@ export const resetEmployeePassword = createServerFn({ method: "POST" })
     if (rows[0]?.role !== "employee" && rows[0]?.role !== "closer") throw new Error("Only a staff or closing password can be reset.");
     const { auth } = await import("@/lib/auth/server");
     const ctx = await auth.$context;
-    const hash = await ctx.password.hash(DEFAULT_STAFF_PASSWORD);
+    const password = temporaryPassword();
+    const hash = await ctx.password.hash(password);
     const updated = await sql`update "account" set password = ${hash} where "userId" = ${userId} and "providerId" = 'credential' returning id`;
     if (updated.length === 0) throw new Error("That account has no password to reset.");
     await sql`delete from "session" where "userId" = ${userId}`;
     const { savePasswordCopy } = await import("@/lib/password-copy.server");
-    await savePasswordCopy(sql, userId, DEFAULT_STAFF_PASSWORD);
-    return { ok: true, password: DEFAULT_STAFF_PASSWORD };
+    await savePasswordCopy(sql, userId, password);
+    return { ok: true, password };
   });
 
 export const rememberOwnPassword = createServerFn({ method: "POST" })

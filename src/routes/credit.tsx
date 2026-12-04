@@ -4,6 +4,7 @@ import { useRefresh } from "@/lib/use-refresh";
 import { MonthBar } from "@/components/month-bar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { shouldSignalCreditPaid, signalCreditPaid } from "@/lib/ledger/credit-link";
 import { addAdvance, addCustomerMove, advanceDesk, assignRepayment, creditRegister, customerCreditDesk, giveAdvanceService, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance } from "@/lib/centre.functions";
@@ -578,11 +579,11 @@ function AdvanceBlock({ month }: { month: string }) {
                 </Button>
               ) : null}
               {role === "admin" || (line.mine && line.date === today) ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
+                <ConfirmButton
+                  title={`Delete ${line.customer}'s advance?`}
+                  detail={`${formatDay(line.date)} · ${inr(line.amount)}. This removes the advance row.`}
                   disabled={pending}
-                  onClick={() => {
+                  onConfirm={() => {
                     setPending(true);
                     void removeAdvance({ data: line.id })
                       .then(() => {
@@ -592,9 +593,7 @@ function AdvanceBlock({ month }: { month: string }) {
                       .catch((error: unknown) => setResult({ ok: false, message: error instanceof Error ? error.message : "Advance not deleted." }))
                       .finally(() => setPending(false));
                   }}
-                >
-                  Delete
-                </Button>
+                />
               ) : null}
             </div>
             {edit?.id === line.id ? <AdvanceEdit edit={edit} pending={pending} onChange={setEdit} onCancel={() => setEdit(null)} onSave={() => saveAdvanceEdit(edit, setPending, setResult, setEdit, load)} /> : null}
@@ -767,9 +766,11 @@ function MoveList({ lines, empty, onDelete }: { lines: Line[]; empty: string; on
                   </span>
                 </span>
                 <span className="text-right text-lg font-medium tabular-nums">{inr(line.amount)}</span>
-                <Button size="sm" variant="ghost" onClick={() => onDelete(line.id)}>
-                  Delete
-                </Button>
+                <ConfirmButton
+                  title={`Delete ${line.customer}?`}
+                  detail={`${formatDay(line.date)} · ${inr(line.amount)}${line.mobile ? ` · ${line.mobile}` : ""}. The closing figures will be stamped again.`}
+                  onConfirm={() => onDelete(line.id)}
+                />
               </li>
             ))}
           </ul>

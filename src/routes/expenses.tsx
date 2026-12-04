@@ -3,6 +3,7 @@ import { useState } from "react";
 import { MonthBar } from "@/components/month-bar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { inr } from "@/lib/format";
 import { expenseLineTotal, expenseTotal, monthCollection, payoutTotal, staffMonthRows } from "@/lib/ledger/calc";
@@ -204,9 +205,11 @@ function ExpensesPage() {
                       >
                         Edit
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => book.removeExpenseLine(line.id)}>
-                        Delete
-                      </Button>
+                      <ConfirmButton
+                        title={`Delete ${line.name}?`}
+                        detail={`${inr(line.amount)}. This removes the expense line.`}
+                        onConfirm={() => book.removeExpenseLine(line.id)}
+                      />
                     </div>
                   </td>
                 </tr>

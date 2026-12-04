@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { ConfirmButton } from "@/components/confirm-button";
 import { MonthBar } from "@/components/month-bar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -282,15 +283,13 @@ function NoticeBoard({ admin }: { admin: boolean }) {
               </p>
             </div>
             {admin ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
+              <ConfirmButton
+                title="Delete this message?"
+                detail={line.body}
+                onConfirm={() => {
                   void removeNotice({ data: line.id }).then(load).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not deleted."));
                 }}
-              >
-                Delete
-              </Button>
+              />
             ) : null}
           </li>
         ))}

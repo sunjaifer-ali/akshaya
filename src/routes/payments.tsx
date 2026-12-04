@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { MoneyField } from "@/components/money-field";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { addCentrePayout, listCentrePayouts, removeCentrePayout, type PayoutRow } from "@/lib/centre.functions";
 import { inr } from "@/lib/format";
@@ -174,9 +175,11 @@ function PaymentLine({ row, canRemove, onRemove }: { row: PayoutRow; canRemove: 
       <span className="flex items-center gap-2">
         <span className="tabular-nums">{inr(row.amount)}</span>
         {canRemove ? (
-          <Button variant="ghost" size="sm" onClick={onRemove}>
-            Delete
-          </Button>
+          <ConfirmButton
+            title="Delete this payment?"
+            detail={`${row.note || payoutLabel(row.category)} · ${inr(row.amount)}.`}
+            onConfirm={onRemove}
+          />
         ) : null}
       </span>
     </li>

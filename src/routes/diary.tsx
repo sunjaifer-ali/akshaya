@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { addDiary, diaryDesk, removeDiary, setDiaryDone, type DiaryLine } from "@/lib/centre.functions";
 import { addDays, formatDay, formatFull } from "@/lib/ledger/dates";
@@ -240,9 +241,7 @@ function DiaryList({
                   {line.done ? "Open" : "Done"}
                 </Button>
                 {role === "admin" || line.mine ? (
-                  <Button size="sm" variant="ghost" onClick={() => onDelete(line)}>
-                    Delete
-                  </Button>
+                  <ConfirmButton title="Delete this note?" detail={line.note} onConfirm={() => onDelete(line)} />
                 ) : null}
               </div>
             </li>
