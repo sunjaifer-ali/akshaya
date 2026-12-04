@@ -139,14 +139,15 @@ nav.fixed {
 }
 
 @page bill {
-  size: A5 portrait;
-  margin: 8mm;
+  size: A4 portrait;
+  margin: 12mm 12mm 12mm 12mm;
 }
 
 .bill-sheet {
-  width: min(100%, 132mm);
+  width: min(100%, 186mm);
+  margin: 0 auto;
   border: 1px solid #111;
-  padding: 6mm;
+  padding: 8mm;
   color: #111;
 }
 
@@ -250,14 +251,26 @@ nav.fixed {
 
   .bill-sheet {
     page: bill;
-    width: 132mm;
+    width: 100%;
+    max-width: none;
     height: auto;
-    min-height: 0;
     margin: 0;
     break-after: avoid;
     page-break-after: avoid;
     break-inside: avoid;
     box-shadow: none;
+  }
+
+  .bill-sheet::after {
+    content: "Cut along this line";
+    display: block;
+    margin-top: 10mm;
+    border-top: 1px dashed #666;
+    padding-top: 2mm;
+    text-align: center;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: #666;
   }
 
   .bill-sheet table {
