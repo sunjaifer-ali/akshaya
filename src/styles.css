@@ -139,15 +139,14 @@ nav.fixed {
 }
 
 @page bill {
-  size: A4 portrait;
+  size: A5 portrait;
   margin: 8mm;
 }
 
 .bill-sheet {
-  width: min(100%, 190mm);
-  min-height: 120mm;
+  width: min(100%, 132mm);
   border: 1px solid #111;
-  padding: 8mm;
+  padding: 6mm;
   color: #111;
 }
 
@@ -251,8 +250,8 @@ nav.fixed {
 
   .bill-sheet {
     page: bill;
-    width: 190mm;
-    height: 136mm;
+    width: 132mm;
+    height: auto;
     min-height: 0;
     margin: 0;
     break-after: avoid;
