@@ -26,6 +26,7 @@ import { payoutKind, payoutLabel } from "@/lib/ledger/types";
 import { readDate } from "@/lib/search";
 import { useTodayKey } from "@/lib/use-today";
 import { useEffect, useState, type ReactNode } from "react";
+import { CREDIT_PAID_EVENT } from "@/lib/ledger/credit-link";
 import { useRefresh } from "@/lib/use-refresh";
 
 export const Route = createFileRoute("/closing")({
@@ -117,6 +118,31 @@ function ClosingPage() {
       })
       .catch(() => undefined);
   }, 60000, [date, role]);
+
+  useEffect(() => {
+    if (role !== "admin" && role !== "closer") return;
+    const reload = () => {
+      void closingDesk({ data: date })
+        .then((desk) => {
+          setLiveCredit(desk.credit);
+          setLiveAdvance(desk.advance);
+          setPayouts(desk.payouts);
+          const next: Record<string, { amount: number; service: number; department: number; bank: number }> = {};
+          for (const line of desk.counter ?? []) next[line.date] = { amount: line.amount, service: line.personal, department: line.department, bank: line.bank };
+          setGpayByDate(next);
+          const moves: Record<string, { credit: number; repaid: number; advanceIn: number; advanceServed: number }> = {};
+          for (const line of desk.movements ?? []) moves[line.date] = { credit: line.credit, repaid: line.repaid, advanceIn: line.advanceIn, advanceServed: line.advanceServed };
+          setMoveByDate(moves);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener(CREDIT_PAID_EVENT, reload);
+    window.addEventListener("focus", reload);
+    return () => {
+      window.removeEventListener(CREDIT_PAID_EVENT, reload);
+      window.removeEventListener("focus", reload);
+    };
+  }, [date, role]);
 
   const base = editing
     ? draft

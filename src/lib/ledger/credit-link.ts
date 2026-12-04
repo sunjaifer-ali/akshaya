@@ -7,6 +7,17 @@ export function applyRepayment(line: CreditLine, amount: number): CreditLine {
   return { ...line, paid: line.paid + take, balance: line.balance - take };
 }
 
+export const CREDIT_PAID_EVENT = "akshaya-credit-paid";
+
+export function shouldSignalCreditPaid(committed: boolean): boolean {
+  return committed;
+}
+
+export function signalCreditPaid(): void {
+  if (typeof window === "undefined" || !shouldSignalCreditPaid(true)) return;
+  window.dispatchEvent(new Event(CREDIT_PAID_EVENT));
+}
+
 export function combineCreditPayments(
   credits: { id: string; customer: string; mobile: string; date: string; opened: number }[],
   payments: { creditId?: string; name: string; mobile: string; amount: number; sourceDate?: string }[],
@@ -20,12 +31,20 @@ export function combineCreditPayments(
       continue;
     }
     const dated = lines.filter(
-      (item) => item.balance > 0 && item.customer === payment.name && item.date === (payment.sourceDate || "") && item.mobile === payment.mobile,
+      (item) => item.customer === payment.name && item.date === (payment.sourceDate || "") && item.mobile === payment.mobile,
     );
     if (dated.length !== 1 || payment.amount > dated[0].balance) continue;
     dated[0].balance -= payment.amount;
   }
   return lines.map(({ id, balance }) => ({ id, balance }));
+}
+
+export function creditOwing(
+  credits: { id: string; customer: string; mobile: string; date: string; opened: number }[],
+  payments: { creditId?: string; name: string; mobile: string; amount: number; sourceDate?: string }[],
+  creditId: string,
+): number {
+  return combineCreditPayments(credits, payments).find((line) => line.id === creditId)?.balance ?? 0;
 }
 
 export function acceptRequest(seen: Set<string>, key: string): boolean {

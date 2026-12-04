@@ -5,6 +5,7 @@ import { MonthBar } from "@/components/month-bar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
+import { shouldSignalCreditPaid, signalCreditPaid } from "@/lib/ledger/credit-link";
 import { addAdvance, addCustomerMove, advanceDesk, assignRepayment, creditRegister, customerCreditDesk, giveAdvanceService, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance } from "@/lib/centre.functions";
 import { downloadWorkbook } from "@/lib/excel";
 import { inr } from "@/lib/format";
@@ -266,6 +267,7 @@ function CreditPage() {
                         }
                         setPayFor("");
                         setResult({ ok: true, message: "Payment successfully updated. The unpaid balance has changed." });
+                        if (shouldSignalCreditPaid(true)) signalCreditPaid();
                         load();
                       })
                       .catch((error: unknown) => setResult({ ok: false, message: error instanceof Error ? error.message : "Payment not updated." }))

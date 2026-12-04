@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acceptRequest, applyRepayment, combineCreditPayments } from "./credit-link.ts";
+import { acceptRequest, applyRepayment, combineCreditPayments, creditOwing, shouldSignalCreditPaid } from "./credit-link.ts";
 import { checkClose } from "./cash.ts";
 
 describe("credit id repayments", () => {
@@ -75,5 +75,27 @@ describe("credit id repayments", () => {
     );
     assert.equal(lines.find((line) => line.id === "old-1")?.balance, 1000);
     assert.equal(lines.find((line) => line.id === "old-2")?.balance, 300);
+  });
+
+  it("signals a refresh only after a committed repayment", () => {
+    assert.equal(shouldSignalCreditPaid(true), true);
+    assert.equal(shouldSignalCreditPaid(false), false);
+  });
+
+  it("counts one old repayment and does not double-count a new one", () => {
+    const credits = [{ id: "old-1", customer: "Raju", mobile: "999", date: "2026-11-01", opened: 1000 }];
+    const payments = [
+      { name: "Raju", mobile: "999", amount: 200, sourceDate: "2026-11-01" },
+      { creditId: "old-1", name: "Raju", mobile: "999", amount: 300, sourceDate: "2026-11-01" },
+    ];
+    assert.equal(creditOwing(credits, payments, "old-1"), 500);
+  });
+
+  it("leaves an unmatched old repayment unallocated", () => {
+    const lines = combineCreditPayments(
+      [{ id: "old-1", customer: "Raju", mobile: "999", date: "2026-11-01", opened: 1000 }],
+      [{ name: "Raju", mobile: "888", amount: 200, sourceDate: "2026-11-01" }],
+    );
+    assert.equal(lines[0].balance, 1000);
   });
 });

@@ -4,6 +4,7 @@ import { useRefresh } from "@/lib/use-refresh";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
+import { signalCreditPaid } from "@/lib/ledger/credit-link";
 import { addAdvance, addCustomerMove, addServiceEntry, advanceDesk, customerCreditDesk, giveAdvanceService, removeServiceEntry, serviceDay, updateServiceEntry, type OpenAdvance, type OpenCredit, type ServiceLine } from "@/lib/centre.functions";
 import { inr } from "@/lib/format";
 import { pullSharedCloses } from "@/lib/ledger/share";
@@ -629,6 +630,7 @@ function CounterCredit({ month, onResult }: { month: string; onResult: (result: 
                       .then(() => {
                         setPayAmount("");
                         setPayFor("");
+                        signalCreditPaid();
                         onResult({ ok: true, message: "Credit repayment saved." });
                         load();
                       })

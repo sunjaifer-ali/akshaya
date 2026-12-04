@@ -6,6 +6,7 @@ import { addDays, isSunday } from "@/lib/ledger/dates";
 import { assertRestoreLists, refuseOversized } from "@/lib/restore-limit";
 import { canRevealPassword, passwordCopyIsPersistent, publicChoices, resolveLogin, type PublicChoice } from "@/lib/auth/login-guard";
 import { countStarted, emptyNotes, matchCredits, creditRelation, normCreditName, normMobile, type CreditOpen, type CreditPay } from "@/lib/ledger/cash";
+import { creditOwing } from "@/lib/ledger/credit-link";
 import { centreEmail, cleanUsername } from "@/lib/username";
 import { withTransaction } from "@/lib/db";
 
@@ -439,10 +440,18 @@ export const addCustomerMove = createServerFn({ method: "POST" })
         `;
         const credit = locked[0];
         if (!credit || credit.kind !== "credit") throw new Error("Pick the credit.");
-        const paidRows = await sql<{ total: number }>`
-          select coalesce(sum(amount), 0)::int as total from customer_move where credit_id = ${data.creditId} and kind in ('debit', 'writeoff')
+        const rows = await sql<{ id: string; customer: string; mobile: string; amount: number; taken_on: string; kind: string; source_date: string | null; credit_id: string | null }>`
+          select id, customer, mobile, amount, taken_on::text as taken_on, kind, source_date, credit_id
+          from customer_move
+          where kind = 'credit' or kind = 'debit' or kind = 'writeoff'
         `;
-        const owing = Number(credit.amount) - Number(paidRows[0]?.total ?? 0);
+        const credits = rows
+          .filter((row) => row.kind === "credit")
+          .map((row) => ({ id: row.id, customer: row.customer, mobile: row.mobile, date: String(row.taken_on).slice(0, 10), opened: Number(row.amount) || 0 }));
+        const payments = rows
+          .filter((row) => row.kind !== "credit")
+          .map((row) => ({ creditId: row.credit_id || "", name: row.customer, mobile: row.mobile, amount: Number(row.amount) || 0, sourceDate: row.source_date ? String(row.source_date).slice(0, 10) : "" }));
+        const owing = creditOwing(credits, payments, data.creditId);
         if (data.amount > owing) throw new Error("That customer does not owe this much. Pick the credit.");
         due = { id: credit.id, customer: credit.customer, mobile: credit.mobile, staff: "", balance: owing, opened: Number(credit.amount), date: String(credit.taken_on).slice(0, 10) };
       }
