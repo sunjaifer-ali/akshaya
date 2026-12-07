@@ -20,7 +20,7 @@ export const Route = createFileRoute("/credit")({
   component: CreditPage,
 });
 
-type Line = { id: string; date: string; staff: string; customer: string; mobile: string; kind: string; amount: number };
+type Line = { id: string; date: string; staff: string; customer: string; mobile: string; kind: string; amount: number; destination?: string };
 
 function CreditPage() {
   const search = Route.useSearch();
@@ -33,6 +33,7 @@ function CreditPage() {
   const [payAmount, setPayAmount] = useState("");
   const [payMobile, setPayMobile] = useState("");
   const [payKey, setPayKey] = useState("");
+  const [payWhere, setPayWhere] = useState<"cash" | "gpay" | "personal">("cash");
   const [customer, setCustomer] = useState("");
   const [mobile, setMobile] = useState("");
   const [amount, setAmount] = useState("");
@@ -93,8 +94,8 @@ function CreditPage() {
                         {
                           name: "Credits",
                           rows: [
-                            ["Date", "Staff", "Customer", "Mobile", "Type", "Amount"],
-                            ...book.lines.map((line) => [line.date, line.staff, line.customer, line.mobile, line.kind, line.amount]),
+                            ["Date", "Staff", "Customer", "Mobile", "Type", "Amount", "Received in"],
+                            ...book.lines.map((line) => [line.date, line.staff, line.customer, line.mobile, line.kind, line.amount, line.destination || ""]),
                           ],
                         },
                         {
@@ -253,13 +254,13 @@ function CreditPage() {
               </div>
               {payFor === line.id ? (
                 <form
-                  className="mt-2 grid gap-2 sm:grid-cols-[8rem_1fr_auto]"
+                  className="mt-2 grid gap-2 sm:grid-cols-2"
                   onSubmit={(event) => {
                     event.preventDefault();
                     setPending(true);
                     setNotice("");
                     void addCustomerMove({
-                      data: { kind: "debit", customer: line.customer, mobile: payMobile || line.mobile, amount: Number(payAmount), creditDate: line.date, creditId: line.id, requestKey: payKey },
+                      data: { kind: "debit", customer: line.customer, mobile: payMobile || line.mobile, amount: Number(payAmount), creditDate: line.date, creditId: line.id, requestKey: payKey, destination: payWhere },
                     })
                       .then((saved) => {
                         if (saved && "needChoice" in saved && saved.needChoice) {
@@ -290,6 +291,16 @@ function CreditPage() {
                     value={payMobile}
                     onChange={(event) => setPayMobile(event.target.value)}
                   />
+                  <select
+                    aria-label={`Received in for ${line.customer}`}
+                    className="h-11 rounded-sm border border-line bg-bg px-3 text-base outline-none focus:border-accent"
+                    value={payWhere}
+                    onChange={(event) => setPayWhere(event.target.value as "cash" | "gpay" | "personal")}
+                  >
+                    <option value="cash">Cash (Centre)</option>
+                    <option value="gpay">GPay (Centre)</option>
+                    <option value="personal">Personal GPay (Owner)</option>
+                  </select>
                   <Button type="submit" disabled={pending}>
                     Paid
                   </Button>
@@ -763,6 +774,7 @@ function MoveList({ lines, empty, onDelete }: { lines: Line[]; empty: string; on
                   <span className="mt-0.5 block text-xs text-faint">
                     {line.staff}
                     {line.mobile ? ` · ${line.mobile}` : ""}
+                    {line.destination ? ` · ${line.destination}` : ""}
                   </span>
                 </span>
                 <span className="text-right text-lg font-medium tabular-nums">{inr(line.amount)}</span>

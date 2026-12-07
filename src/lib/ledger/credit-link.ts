@@ -58,6 +58,10 @@ export function creditOwing(
   return combineCreditPayments(credits, payments).find((line) => line.id === creditId)?.balance ?? 0;
 }
 
+export function countsInCentreClose(kind: string, personalGpay: boolean): boolean {
+  return kind === "debit" && !personalGpay;
+}
+
 export function acceptRequest(seen: Set<string>, key: string): boolean {
   if (!key) throw new Error("Pick the credit.");
   if (seen.has(key)) return false;

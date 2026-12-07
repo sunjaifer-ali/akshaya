@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acceptRequest, applyRepayment, combineCreditPayments, creditOwing, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
+import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditOwing, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
 import { checkClose } from "./cash.ts";
 
 describe("credit id repayments", () => {
@@ -97,6 +97,18 @@ describe("credit id repayments", () => {
       [{ name: "Raju", mobile: "888", amount: 200, sourceDate: "2026-11-01" }],
     );
     assert.equal(lines[0].balance, 1000);
+  });
+
+  it("keeps a personal GPay repayment out of the centre close", () => {
+    assert.equal(countsInCentreClose("debit", false), true);
+    assert.equal(countsInCentreClose("debit", true), false);
+    assert.equal(countsInCentreClose("credit", false), false);
+    const repayments = [
+      { kind: "debit", amount: 500, personalGpay: false },
+      { kind: "debit", amount: 500, personalGpay: true },
+    ];
+    const centre = repayments.filter((row) => countsInCentreClose(row.kind, row.personalGpay)).reduce((sum, row) => sum + row.amount, 0);
+    assert.equal(centre, 500);
   });
 
   it("uses the live repayment list once, not the old stamp as well", () => {

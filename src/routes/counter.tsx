@@ -591,6 +591,7 @@ function CounterCredit({ month, onResult }: { month: string; onResult: (result: 
   const [payFor, setPayFor] = useState("");
   const [payAmount, setPayAmount] = useState("");
   const [payKey, setPayKey] = useState("");
+  const [payWhere, setPayWhere] = useState<"cash" | "gpay" | "personal">("cash");
   const [pending, setPending] = useState(false);
 
   const load = () => {
@@ -625,7 +626,7 @@ function CounterCredit({ month, onResult }: { month: string; onResult: (result: 
                   className="mt-2 flex gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    void addCustomerMove({ data: { kind: "debit", customer: line.customer, mobile: line.mobile, amount: Number(payAmount), creditDate: line.date, creditId: line.id, requestKey: payKey } })
+                    void addCustomerMove({ data: { kind: "debit", customer: line.customer, mobile: line.mobile, amount: Number(payAmount), creditDate: line.date, creditId: line.id, requestKey: payKey, destination: payWhere } })
                       .then(() => {
                         setPayAmount("");
                         setPayFor("");
@@ -637,6 +638,16 @@ function CounterCredit({ month, onResult }: { month: string; onResult: (result: 
                   }}
                 >
                   <input aria-label="Repay amount" inputMode="numeric" className="h-11 flex-1 rounded-sm border border-line bg-bg px-3" value={payAmount} onChange={(event) => setPayAmount(event.target.value)} />
+                  <select
+                    aria-label="Received in"
+                    className="h-11 rounded-sm border border-line bg-bg px-3"
+                    value={payWhere}
+                    onChange={(event) => setPayWhere(event.target.value as "cash" | "gpay" | "personal")}
+                  >
+                    <option value="cash">Cash (Centre)</option>
+                    <option value="gpay">GPay (Centre)</option>
+                    <option value="personal">Personal GPay (Owner)</option>
+                  </select>
                   <Button type="submit">Save</Button>
                 </form>
               ) : null}

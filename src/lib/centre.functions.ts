@@ -6,7 +6,7 @@ import { addDays, isSunday } from "@/lib/ledger/dates";
 import { assertRestoreLists, refuseOversized } from "@/lib/restore-limit";
 import { canRevealPassword, passwordCopyIsPersistent, publicChoices, resolveLogin, type PublicChoice } from "@/lib/auth/login-guard";
 import { countStarted, emptyNotes, matchCredits, creditRelation, normCreditName, normMobile, type CreditOpen, type CreditPay } from "@/lib/ledger/cash";
-import { creditOwing } from "@/lib/ledger/credit-link";
+import { creditOwing, countsInCentreClose } from "@/lib/ledger/credit-link";
 import { centreEmail, cleanUsername } from "@/lib/username";
 import { withTransaction } from "@/lib/db";
 
@@ -411,7 +411,7 @@ export type OpenCredit = { id: string; customer: string; mobile: string; staff: 
 
 export const addCustomerMove = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { kind: string; customer: string; mobile: string; amount: number; serviceCharge?: number; department?: number; creditDate?: string; creditId?: string; requestKey?: string }) => {
+  .validator((input: { kind: string; customer: string; mobile: string; amount: number; serviceCharge?: number; department?: number; creditDate?: string; creditId?: string; requestKey?: string; destination?: string }) => {
     const kind = input.kind === "debit" ? "debit" : input.kind === "credit" ? "credit" : "";
     const customer = input.customer.trim().slice(0, 80);
     const mobile = optionalMobile(input.mobile);
@@ -422,11 +422,12 @@ export const addCustomerMove = createServerFn({ method: "POST" })
     const creditDate = /^\d{4}-\d{2}-\d{2}$/.test(String(input.creditDate ?? "")) ? String(input.creditDate) : "";
     const creditId = String(input.creditId ?? "").trim().slice(0, 80);
     const requestKey = String(input.requestKey ?? "").trim().slice(0, 80);
+    const destination = input.destination === "personal" ? "personal" : input.destination === "gpay" ? "gpay" : "cash";
     if (!kind) throw new Error("Choose credit or debit.");
     if (!customer) throw new Error("Enter the customer name.");
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) throw new Error("Enter the amount.");
     if (kind === "debit" && !creditId) throw new Error("Pick the credit.");
-    return { kind, customer, mobile, amount, serviceCharge: split ? serviceCharge : 0, department: split ? departmentPay : 0, creditDate, creditId, requestKey };
+    return { kind, customer, mobile, amount, serviceCharge: split ? serviceCharge : 0, department: split ? departmentPay : 0, creditDate, creditId, requestKey, destination };
   })
   .handler(async ({ context, data }) => {
     const role = await requireMember(context.userId);
@@ -467,8 +468,8 @@ export const addCustomerMove = createServerFn({ method: "POST" })
       const mobile = due?.mobile || data.mobile;
       const sourceDate = data.kind === "debit" ? due?.date || data.creditDate : "";
       const creditId = data.kind === "debit" ? data.creditId : "";
-      await sql`insert into customer_move (id, taken_on, user_id, staff_name, customer, mobile, kind, amount, source_date, credit_id, request_key)
-        values (${id}, ${date}, ${context.userId}, ${staff}, ${customer}, ${mobile}, ${data.kind}, ${data.amount}, ${sourceDate}, ${creditId || null}, ${data.requestKey || null})`;
+      await sql`insert into customer_move (id, taken_on, user_id, staff_name, customer, mobile, kind, amount, source_date, credit_id, request_key, personal_gpay)
+        values (${id}, ${date}, ${context.userId}, ${staff}, ${customer}, ${mobile}, ${data.kind}, ${data.amount}, ${sourceDate}, ${creditId || null}, ${data.requestKey || null}, ${data.kind === "debit" && data.destination === "personal"})`;
       if (data.kind === "credit" && data.serviceCharge > 0) {
         await ensureServiceTable(sql);
         await sql`insert into service_entry (id, taken_on, user_id, staff_name, service, customer, mobile, amount, personal_gpay, department, bank_department, pay_mode, cash_part, credit_move_id)
@@ -569,8 +570,8 @@ export const creditRegister = createServerFn({ method: "GET" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureCustomerTable(sql);
-    const stored = await sql<{ taken_on: string; staff: string; customer: string; mobile: string; kind: string; amount: number }>`
-      select taken_on::text as taken_on, staff_name as staff, customer, mobile, kind, amount
+    const stored = await sql<{ taken_on: string; staff: string; customer: string; mobile: string; kind: string; amount: number; personal_gpay: boolean | null }>`
+      select taken_on::text as taken_on, staff_name as staff, customer, mobile, kind, amount, personal_gpay
       from customer_move order by taken_on, created_at
     `;
     const lines = stored.map((line) => ({
@@ -580,6 +581,7 @@ export const creditRegister = createServerFn({ method: "GET" })
       mobile: line.mobile,
       kind: line.kind === "debit" ? "Payment" : line.kind === "writeoff" ? "Write off" : "Credit",
       amount: Number(line.amount),
+      destination: line.kind === "debit" && line.personal_gpay ? "Personal GPay" : "",
     }));
     const bookRow = await sql<{ data: LedgerData | string }>`select data from centre_book where id = 'centre'`;
     const book = bookRow[0] ? asJson(bookRow[0].data) : null;
@@ -597,6 +599,7 @@ export const creditRegister = createServerFn({ method: "GET" })
             mobile: "",
             kind: "Credit",
             amount: item.amount,
+            destination: "",
           });
         }
       }
@@ -610,6 +613,7 @@ export const creditRegister = createServerFn({ method: "GET" })
             mobile: "",
             kind: "Payment",
             amount: item.amount,
+            destination: "",
           });
         }
       }
@@ -739,6 +743,7 @@ async function ensureCustomerTable(sql: Awaited<ReturnType<typeof import("@/lib/
   await sql.query(`alter table customer_move add column if not exists source_date text`);
   await sql.query(`alter table customer_move add column if not exists credit_id text`);
   await sql.query(`alter table customer_move add column if not exists request_key text`);
+  await sql.query(`alter table customer_move add column if not exists personal_gpay boolean not null default false`);
   await sql.query(`create unique index if not exists customer_move_request_key on customer_move (request_key) where request_key is not null`);
   customerTableReady = true;
 }
@@ -971,11 +976,11 @@ async function creditDesk(
       debit,
       open,
       unallocated,
-      lines: [] as { id: string; date: string; staff: string; customer: string; mobile: string; kind: string; amount: number }[],
+      lines: [] as { id: string; date: string; staff: string; customer: string; mobile: string; kind: string; amount: number; destination: string }[],
     };
   }
-  const lines = await sql<{ id: string; taken_on: string; staff: string; customer: string; mobile: string; kind: string; amount: number }>`
-    select id, taken_on::text as taken_on, staff_name as staff, customer, mobile, kind, amount from customer_move
+  const lines = await sql<{ id: string; taken_on: string; staff: string; customer: string; mobile: string; kind: string; amount: number; personal_gpay: boolean | null }>`
+    select id, taken_on::text as taken_on, staff_name as staff, customer, mobile, kind, amount, personal_gpay from customer_move
     where to_char(taken_on, 'YYYY-MM') = ${month}
     order by taken_on desc, created_at desc
   `;
@@ -993,6 +998,7 @@ async function creditDesk(
       mobile: line.mobile,
       kind: line.kind,
       amount: Number(line.amount),
+      destination: line.kind === "debit" && line.personal_gpay ? "Personal GPay" : "",
     })),
   };
 }
@@ -1054,14 +1060,15 @@ async function rollCreditSave(sql: Awaited<ReturnType<typeof import("@/lib/db").
 }
 
 async function positionAsOf(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, asOf: string, known?: LedgerData | null) {
+  await ensureCustomerTable(sql);
   const book = known ?? (await (async () => {
     const bookRow = await sql<{ data: LedgerData | string }>`select data from centre_book where id = 'centre'`;
     return bookRow[0] ? asJson(bookRow[0].data) : null;
   })());
   const employees = book?.employees ?? [];
   const names = new Map(employees.map((employee) => [employee.id, employee.name]));
-  const moves = await sql<{ taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date: string | null }>`
-    select taken_on::text as taken_on, customer, mobile, staff_name, kind, amount, source_date
+  const moves = await sql<{ taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date: string | null; personal_gpay: boolean | null }>`
+    select taken_on::text as taken_on, customer, mobile, staff_name, kind, amount, source_date, personal_gpay
     from customer_move where taken_on <= ${asOf} order by created_at
   `;
   const lines = foldCredits(book?.cashCloses ?? [], moves, names, asOf, earliestMove(moves.map((move) => move.taken_on)));
@@ -1076,8 +1083,9 @@ async function positionAsOf(sql: Awaited<ReturnType<typeof import("@/lib/db").ge
           amount: Number(move.amount) || 0,
         }))
     : (todayClose?.creditGiven ?? []);
-  const paid = todayMoves.some((move) => move.kind === "debit")
-    ? todayMoves.filter((move) => move.kind === "debit").map((move) => ({ name: move.customer, amount: Number(move.amount) || 0 }))
+  const centreRepayments = todayMoves.filter((move) => countsInCentreClose(move.kind, Boolean(move.personal_gpay)));
+  const paid = centreRepayments.length > 0 || todayMoves.some((move) => move.kind === "debit")
+    ? centreRepayments.map((move) => ({ name: move.customer, amount: Number(move.amount) || 0 }))
     : (todayClose?.creditPaid ?? []);
   const unpaid = lines.reduce((sum, line) => sum + (line.balance > 0 ? line.balance : 0), 0);
   return { given, paid, unpaid };
@@ -3122,7 +3130,8 @@ async function readArchiveRecords(sql: SqlClient) {
     amount: number;
     source_date: string | null;
     credit_id: string | null;
-  }>`select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, kind, amount, source_date, credit_id from customer_move order by created_at`;
+    personal_gpay: boolean | null;
+  }>`select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, kind, amount, source_date, credit_id, personal_gpay from customer_move order by created_at`;
   const advances = await sql<{
     id: string;
     taken_on: string;
@@ -3173,6 +3182,7 @@ async function readArchiveRecords(sql: SqlClient) {
       amount: Number(row.amount) || 0,
       sourceDate: row.source_date ? String(row.source_date).slice(0, 10) : "",
       creditId: row.credit_id || "",
+      personalGpay: Boolean(row.personal_gpay),
     })),
     advances: advances.map((row) => ({
       id: row.id,
@@ -3228,8 +3238,9 @@ async function replaceCredits(sql: SqlClient, rows: unknown[], fallbackUser: str
     const kind = row.kind === "debit" ? "debit" : row.kind === "writeoff" ? "writeoff" : "credit";
     const sourceDate = isoDay(row.sourceDate);
     const creditId = clip(row.creditId, 80);
-    await sql`insert into customer_move (id, taken_on, user_id, staff_name, customer, mobile, kind, amount, source_date, credit_id)
-      values (${id}, ${date}, ${clip(row.userId, 80) || fallbackUser}, ${clip(row.staff, 80) || "Staff"}, ${clip(row.customer, 80)}, ${clip(row.mobile, 15)}, ${kind}, ${amount}, ${sourceDate || null}, ${creditId || null})
+    const personalGpay = row.personalGpay === true || row.destination === "personal";
+    await sql`insert into customer_move (id, taken_on, user_id, staff_name, customer, mobile, kind, amount, source_date, credit_id, personal_gpay)
+      values (${id}, ${date}, ${clip(row.userId, 80) || fallbackUser}, ${clip(row.staff, 80) || "Staff"}, ${clip(row.customer, 80)}, ${clip(row.mobile, 15)}, ${kind}, ${amount}, ${sourceDate || null}, ${creditId || null}, ${personalGpay})
       on conflict (id) do nothing`;
   }
 }
