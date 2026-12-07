@@ -99,6 +99,17 @@ describe("credit id repayments", () => {
     assert.equal(lines[0].balance, 1000);
   });
 
+  it("keeps a same-day personal GPay repayment out of the centre close", () => {
+    const opening = 40000;
+    const creditGiven = 1000;
+    const personalRepayment = 1000;
+    const centrePaid = countsInCentreClose("debit", true) ? personalRepayment : 0;
+    const expected = opening - creditGiven + centrePaid;
+    const actual = opening - creditGiven;
+    assert.equal(centrePaid, 0);
+    assert.equal(expected, actual);
+  });
+
   it("keeps a personal GPay repayment out of the centre close", () => {
     assert.equal(countsInCentreClose("debit", false), true);
     assert.equal(countsInCentreClose("debit", true), false);

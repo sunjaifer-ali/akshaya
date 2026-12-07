@@ -581,7 +581,7 @@ export const creditRegister = createServerFn({ method: "GET" })
       mobile: line.mobile,
       kind: line.kind === "debit" ? "Payment" : line.kind === "writeoff" ? "Write off" : "Credit",
       amount: Number(line.amount),
-      destination: line.kind === "debit" && line.personal_gpay ? "Personal GPay" : "",
+      destination: line.kind === "debit" && line.personal_gpay ? "Personal GPay (ACE)" : "",
     }));
     const bookRow = await sql<{ data: LedgerData | string }>`select data from centre_book where id = 'centre'`;
     const book = bookRow[0] ? asJson(bookRow[0].data) : null;
@@ -998,7 +998,7 @@ async function creditDesk(
       mobile: line.mobile,
       kind: line.kind,
       amount: Number(line.amount),
-      destination: line.kind === "debit" && line.personal_gpay ? "Personal GPay" : "",
+      destination: line.kind === "debit" && line.personal_gpay ? "Personal GPay (ACE)" : "",
     })),
   };
 }
@@ -2002,6 +2002,7 @@ export type GpayLine = {
   service: string;
   amount: number;
   department: number;
+  repayment: number;
 };
 
 export const personalGpayMonth = createServerFn({ method: "GET" })
@@ -2030,6 +2031,7 @@ export const personalGpayMonth = createServerFn({ method: "GET" })
         service: row.service,
         amount: Number(row.amount) || 0,
         department: Number(row.department) || 0,
+        repayment: 0,
       })),
     };
   });
@@ -2045,6 +2047,7 @@ export const personalGpaySpan = createServerFn({ method: "GET" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureServiceTable(sql);
+    await ensureCustomerTable(sql);
     const today = indiaToday();
     const from = role === "employee" ? today : data.from;
     const to = role === "employee" ? today : data.to;
@@ -2055,11 +2058,15 @@ export const personalGpaySpan = createServerFn({ method: "GET" })
         and (${role !== "employee"}::boolean or user_id = ${context.userId})
       order by taken_on desc, created_at desc
     `;
-    return {
-      role,
-      from,
-      to,
-      lines: rows.map((row) => ({
+    const repayments = await sql<{ taken_on: string; staff: string; customer: string; mobile: string; amount: number }>`
+      select taken_on::text as taken_on, staff_name as staff, customer, mobile, amount
+      from customer_move
+      where kind = 'debit' and personal_gpay and taken_on >= ${from} and taken_on <= ${to}
+        and (${role !== "employee"}::boolean or user_id = ${context.userId})
+      order by taken_on desc, created_at desc
+    `;
+    const lines = [
+      ...rows.map((row) => ({
         date: String(row.taken_on).slice(0, 10),
         staff: row.staff,
         customer: row.customer,
@@ -2067,8 +2074,20 @@ export const personalGpaySpan = createServerFn({ method: "GET" })
         service: row.service,
         amount: Number(row.amount) || 0,
         department: Number(row.department) || 0,
+        repayment: 0,
       })),
-    };
+      ...repayments.map((row) => ({
+        date: String(row.taken_on).slice(0, 10),
+        staff: row.staff,
+        customer: row.customer,
+        mobile: row.mobile,
+        service: "Credit repayment",
+        amount: 0,
+        department: 0,
+        repayment: Number(row.amount) || 0,
+      })),
+    ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    return { role, from, to, lines };
   });
 
 async function ensureNoticeTables(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>) {

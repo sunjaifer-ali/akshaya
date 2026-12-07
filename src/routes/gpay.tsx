@@ -27,6 +27,7 @@ function GpayPage() {
   const end = to || today;
   const service = lines.reduce((sum, line) => sum + line.amount, 0);
   const department = lines.reduce((sum, line) => sum + line.department, 0);
+  const repayment = lines.reduce((sum, line) => sum + (line.repayment || 0), 0);
 
   useRefresh(() => {
     if (!start || !end) return;
@@ -57,8 +58,8 @@ function GpayPage() {
                     {
                       name: "Personal GPay",
                       rows: [
-                        ["Date", "Customer", "Mobile", "Staff", "Service", "Service charge", "Department", "Total"],
-                        ...lines.map((line) => [line.date, line.customer, line.mobile, line.staff, line.service, line.amount, line.department, line.amount + line.department]),
+                        ["Date", "Customer", "Mobile", "Staff", "Service", "Service charge", "Department", "Credit repayment", "Total"],
+                        ...lines.map((line) => [line.date, line.customer, line.mobile, line.staff, line.service, line.amount, line.department, line.repayment || 0, line.amount + line.department + (line.repayment || 0)]),
                       ],
                     },
                   ])
@@ -73,10 +74,11 @@ function GpayPage() {
           ) : null
         }
       />
-      <section className="grid gap-3 sm:grid-cols-3">
+      <section className="grid gap-3 sm:grid-cols-4">
         <Figure label="Service charge" value={inr(service)} />
         <Figure label="Department" value={inr(department)} />
-        <Figure label="On the phone" value={inr(service + department)} />
+        <Figure label="Credit repayment" value={inr(repayment)} />
+        <Figure label="On the phone" value={inr(service + department + repayment)} />
       </section>
       <p className="mt-3 text-sm text-muted">{role === "admin" ? `${formatDay(start)} to ${formatDay(end)}` : "Today only"}</p>
       <section className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
@@ -100,12 +102,12 @@ function GpayPage() {
                   <td className="px-3 py-3 tabular-nums">{formatDay(line.date)}</td>
                   <td className="px-3 py-3">
                     {line.customer}
-                    {line.mobile ? <span className="mt-0.5 block text-xs text-faint">{line.mobile}</span> : null}
+                    <span className="mt-0.5 block text-xs text-faint">{line.service}{line.mobile ? ` · ${line.mobile}` : ""}</span>
                   </td>
                   <td className="px-3 py-3">{line.staff}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(line.amount)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(line.department)}</td>
-                  <td className="px-3 py-3 text-right font-medium tabular-nums">{inr(line.amount + line.department)}</td>
+                  <td className="px-3 py-3 text-right font-medium tabular-nums">{inr(line.amount + line.department + (line.repayment || 0))}</td>
                 </tr>
               ))}
             </tbody>

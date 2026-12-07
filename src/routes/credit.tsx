@@ -299,7 +299,7 @@ function CreditPage() {
                   >
                     <option value="cash">Cash (Centre)</option>
                     <option value="gpay">GPay (Centre)</option>
-                    <option value="personal">Personal GPay (Owner)</option>
+                    <option value="personal">Personal GPay (ACE)</option>
                   </select>
                   <Button type="submit" disabled={pending}>
                     Paid
