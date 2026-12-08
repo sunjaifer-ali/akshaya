@@ -62,6 +62,22 @@ export function countsInCentreClose(kind: string, personalGpay: boolean): boolea
   return kind === "debit" && !personalGpay;
 }
 
+export function creditGivenAfterPersonal<T extends { amount: number; creditId?: string }>(
+  given: T[],
+  repayments: { amount: number; creditId?: string; personalGpay: boolean }[],
+): T[] {
+  const personal = new Map<string, number>();
+  for (const row of repayments) {
+    if (!row.personalGpay || !row.creditId) continue;
+    personal.set(row.creditId, (personal.get(row.creditId) ?? 0) + (Math.round(row.amount) || 0));
+  }
+  return given.flatMap((line) => {
+    const take = line.creditId ? Math.min(line.amount, personal.get(line.creditId) ?? 0) : 0;
+    const amount = line.amount - take;
+    return amount > 0 ? [{ ...line, amount }] : [];
+  });
+}
+
 export function acceptRequest(seen: Set<string>, key: string): boolean {
   if (!key) throw new Error("Pick the credit.");
   if (seen.has(key)) return false;

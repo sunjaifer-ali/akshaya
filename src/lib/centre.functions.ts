@@ -6,7 +6,7 @@ import { addDays, isSunday } from "@/lib/ledger/dates";
 import { assertRestoreLists, refuseOversized } from "@/lib/restore-limit";
 import { canRevealPassword, passwordCopyIsPersistent, publicChoices, resolveLogin, type PublicChoice } from "@/lib/auth/login-guard";
 import { countStarted, emptyNotes, matchCredits, creditRelation, normCreditName, normMobile, type CreditOpen, type CreditPay } from "@/lib/ledger/cash";
-import { creditOwing, countsInCentreClose } from "@/lib/ledger/credit-link";
+import { creditOwing, countsInCentreClose, creditGivenAfterPersonal } from "@/lib/ledger/credit-link";
 import { centreEmail, cleanUsername } from "@/lib/username";
 import { withTransaction } from "@/lib/db";
 
@@ -1067,21 +1067,27 @@ async function positionAsOf(sql: Awaited<ReturnType<typeof import("@/lib/db").ge
   })());
   const employees = book?.employees ?? [];
   const names = new Map(employees.map((employee) => [employee.id, employee.name]));
-  const moves = await sql<{ taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date: string | null; personal_gpay: boolean | null }>`
-    select taken_on::text as taken_on, customer, mobile, staff_name, kind, amount, source_date, personal_gpay
+  const moves = await sql<{ id: string; credit_id: string | null; taken_on: string; customer: string; mobile: string; staff_name: string; kind: string; amount: number; source_date: string | null; personal_gpay: boolean | null }>`
+    select id, credit_id, taken_on::text as taken_on, customer, mobile, staff_name, kind, amount, source_date, personal_gpay
     from customer_move where taken_on <= ${asOf} order by created_at
   `;
   const lines = foldCredits(book?.cashCloses ?? [], moves, names, asOf, earliestMove(moves.map((move) => move.taken_on)));
   const todayMoves = moves.filter((move) => dayText(move.taken_on) === asOf);
   const todayClose = (book?.cashCloses ?? []).find((item) => item.date === asOf);
   const given = todayMoves.some((move) => move.kind === "credit")
-    ? todayMoves
-        .filter((move) => move.kind === "credit")
-        .map((move) => ({
-          employeeId: employees.find((person) => person.name.trim().toLowerCase() === move.staff_name.trim().toLowerCase())?.id ?? "",
-          customer: move.customer,
-          amount: Number(move.amount) || 0,
-        }))
+    ? creditGivenAfterPersonal(
+        todayMoves
+          .filter((move) => move.kind === "credit")
+          .map((move) => ({
+            employeeId: employees.find((person) => person.name.trim().toLowerCase() === move.staff_name.trim().toLowerCase())?.id ?? "",
+            customer: move.customer,
+            amount: Number(move.amount) || 0,
+            creditId: move.id,
+          })),
+        todayMoves
+          .filter((move) => move.kind === "debit" && move.personal_gpay)
+          .map((move) => ({ amount: Number(move.amount) || 0, creditId: move.credit_id || "", personalGpay: true })),
+      ).map(({ creditId: _creditId, ...line }) => line)
     : (todayClose?.creditGiven ?? []);
   const centreRepayments = todayMoves.filter((move) => countsInCentreClose(move.kind, Boolean(move.personal_gpay)));
   const paid = centreRepayments.length > 0 || todayMoves.some((move) => move.kind === "debit")

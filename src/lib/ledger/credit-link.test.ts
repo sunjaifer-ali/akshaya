@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditOwing, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
+import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditGivenAfterPersonal, creditOwing, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
 import { checkClose } from "./cash.ts";
 
 describe("credit id repayments", () => {
@@ -99,15 +99,49 @@ describe("credit id repayments", () => {
     assert.equal(lines[0].balance, 1000);
   });
 
-  it("keeps a same-day personal GPay repayment out of the centre close", () => {
-    const opening = 40000;
-    const creditGiven = 1000;
-    const personalRepayment = 1000;
-    const centrePaid = countsInCentreClose("debit", true) ? personalRepayment : 0;
-    const expected = opening - creditGiven + centrePaid;
-    const actual = opening - creditGiven;
-    assert.equal(centrePaid, 0);
-    assert.equal(expected, actual);
+  it("keeps same-day personal GPay out of credit given without changing the rest", () => {
+    const opening = 34061;
+    const known = 100;
+    const credit = { amount: 200, creditId: "c1" };
+    const expectClose = (given: number, paid: number) => opening + known + paid - given;
+    const givenOf = (rows: { amount: number; creditId?: string; personalGpay: boolean }[]) =>
+      creditGivenAfterPersonal([credit], rows).reduce((sum, line) => sum + line.amount, 0);
+    const paidOf = (rows: { amount: number; personalGpay: boolean }[]) =>
+      rows.filter((row) => countsInCentreClose("debit", row.personalGpay)).reduce((sum, row) => sum + row.amount, 0);
+
+    assert.equal(givenOf([{ amount: 200, creditId: "c1", personalGpay: true }]), 0);
+    assert.equal(expectClose(0, 0), 34161);
+
+    assert.equal(givenOf([{ amount: 100, creditId: "c1", personalGpay: true }]), 100);
+    assert.equal(expectClose(100, 0), 34061);
+
+    const mixed = [
+      { amount: 100, creditId: "c1", personalGpay: true },
+      { amount: 100, creditId: "c1", personalGpay: false },
+    ];
+    assert.equal(givenOf(mixed), 100);
+    assert.equal(paidOf(mixed), 100);
+    assert.equal(expectClose(100, 100), 34161);
+
+    assert.equal(givenOf([{ amount: 200, creditId: "c1", personalGpay: false }]), 200);
+    assert.equal(paidOf([{ amount: 200, personalGpay: false }]), 200);
+    assert.equal(expectClose(200, 200), 34161);
+
+    assert.equal(givenOf([]), 200);
+    assert.equal(expectClose(200, 0), 33961);
+
+    assert.equal(givenOf([
+      { amount: 80, creditId: "c1", personalGpay: true },
+      { amount: 120, creditId: "c1", personalGpay: true },
+    ]), 0);
+
+    assert.equal(givenOf([{ amount: 200, creditId: "older", personalGpay: true }]), 200);
+    assert.equal(expectClose(200, 0), 33961);
+    const owing = (rows: { amount: number; creditId?: string }[]) =>
+      creditOwing([{ id: "c1", customer: "A", mobile: "", date: "2026-12-08", opened: 200 }], rows.map((row) => ({ creditId: row.creditId, name: "A", mobile: "", amount: row.amount })), "c1");
+    assert.equal(owing([{ amount: 200, creditId: "c1" }]), 0);
+    assert.equal(owing([{ amount: 100, creditId: "c1" }]), 100);
+    assert.equal(owing([]), 200);
   });
 
   it("keeps a personal GPay repayment out of the centre close", () => {
