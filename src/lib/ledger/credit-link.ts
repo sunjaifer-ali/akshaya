@@ -78,6 +78,27 @@ export function creditGivenAfterPersonal<T extends { amount: number; creditId?: 
   });
 }
 
+export function personalServiceExclusion(
+  charges: { creditId: string; amount: number }[],
+  repayments: { creditId: string; amount: number; personalGpay: boolean }[],
+): number {
+  const personal = new Map<string, number>();
+  for (const row of repayments) {
+    if (!row.personalGpay || !row.creditId) continue;
+    personal.set(row.creditId, (personal.get(row.creditId) ?? 0) + (Math.round(row.amount) || 0));
+  }
+  const linked = new Map<string, number>();
+  for (const row of charges) {
+    if (!row.creditId) continue;
+    linked.set(row.creditId, (linked.get(row.creditId) ?? 0) + (Math.round(row.amount) || 0));
+  }
+  let excluded = 0;
+  for (const [creditId, amount] of linked) {
+    excluded += Math.min(amount, personal.get(creditId) ?? 0);
+  }
+  return excluded;
+}
+
 export function acceptRequest(seen: Set<string>, key: string): boolean {
   if (!key) throw new Error("Pick the credit.");
   if (seen.has(key)) return false;

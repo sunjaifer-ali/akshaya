@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditGivenAfterPersonal, creditOwing, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
+import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditGivenAfterPersonal, creditOwing, personalServiceExclusion, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
 import { checkClose } from "./cash.ts";
 
 describe("credit id repayments", () => {
@@ -154,6 +154,24 @@ describe("credit id repayments", () => {
     ];
     const centre = repayments.filter((row) => countsInCentreClose(row.kind, row.personalGpay)).reduce((sum, row) => sum + row.amount, 0);
     assert.equal(centre, 500);
+  });
+
+  it("excludes only the linked same-day personal service charge", () => {
+    const charge = [{ creditId: "test", amount: 100 }];
+    const opening = 34061;
+    const full = personalServiceExclusion(charge, [{ creditId: "test", amount: 300, personalGpay: true }]);
+    assert.equal(full, 100);
+    assert.equal(opening + (100 - full), 34061);
+
+    assert.equal(personalServiceExclusion(charge, [{ creditId: "test", amount: 300, personalGpay: false }]), 0);
+    assert.equal(personalServiceExclusion(charge, [{ creditId: "test", amount: 50, personalGpay: true }]), 50);
+    assert.equal(personalServiceExclusion(charge, [
+      { creditId: "test", amount: 40, personalGpay: true },
+      { creditId: "test", amount: 60, personalGpay: false },
+    ]), 40);
+    assert.equal(personalServiceExclusion(charge, [{ creditId: "other", amount: 300, personalGpay: true }]), 0);
+    assert.equal(personalServiceExclusion(charge, []), 0);
+    assert.equal(personalServiceExclusion([{ creditId: "test", amount: 100 }, { creditId: "other", amount: 80 }], [{ creditId: "test", amount: 300, personalGpay: true }]), 100);
   });
 
   it("uses the live repayment list once, not the old stamp as well", () => {
