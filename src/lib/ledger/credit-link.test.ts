@@ -209,6 +209,17 @@ describe("credit id repayments", () => {
     assert.equal(check.difference, 0);
   });
 
+  it("reduces expected closing once for a cash advance refund", () => {
+    const notes = { n10: 0, n20: 0, n50: 0, n100: 0, n200: 0, n500: 0 };
+    const open = { date: "2026-12-07", notes, eDistrict: 0, csc: 0, bank: 34061, draft: false, accepted: true, creditGiven: [], creditPaid: [], fixed: 0, advanceHeld: 1000 };
+    const today = { ...open, date: "2026-12-08", bank: 33061, advanceHeld: 0, advanceRefunded: 1000 };
+    const day = { date: "2026-12-08", amount: 0, note: "Entered on the counter", personalGpay: 0, departmentGpay: 0, bankDepartment: 0 };
+    const check = checkClose(today as never, [open, today] as never, [day] as never, [], []);
+    assert.equal(check.advanceRefunded, 1000);
+    assert.equal(check.advanceServed, 0);
+    assert.equal(check.difference, 0);
+  });
+
   it("uses the live repayment list once, not the old stamp as well", () => {
     assert.equal(todayCreditPaid([{ amount: 100 }], [{ amount: 100 }]), 100);
     assert.equal(todayCreditPaid([{ amount: 100 }, { amount: 50 }], [{ amount: 100 }]), 150);

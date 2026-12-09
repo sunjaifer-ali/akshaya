@@ -52,7 +52,7 @@ function ClosingPage() {
   const [result, setResult] = useState<Result | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [liveCredit, setLiveCredit] = useState<{ given: CreditGiven[]; paid: CreditPayment[]; unpaid: number } | null>(null);
-  const [liveAdvance, setLiveAdvance] = useState<{ held: number; lastDate: string; lastHeld: number; received: number; used: number; served: number; taken?: number; open: AdvanceLine[]; paid: AdvanceLine[]; tracked?: boolean } | null>(null);
+  const [liveAdvance, setLiveAdvance] = useState<{ held: number; lastDate: string; lastHeld: number; received: number; used: number; served: number; refunded?: number; taken?: number; open: AdvanceLine[]; paid: AdvanceLine[]; tracked?: boolean } | null>(null);
   const [payouts, setPayouts] = useState<CentrePayout[]>([]);
   const [payAmount, setPayAmount] = useState<number | null>(null);
   const [payNote, setPayNote] = useState("");
@@ -168,6 +168,7 @@ function ClosingPage() {
     ...(liveCredit ? { creditGiven: liveCredit.given, creditPaid: liveCredit.paid, credits: liveCredit.unpaid } : {}),
     advanceHeld: useLiveAdvance ? liveAdvance!.held : (base.advanceHeld ?? 0),
     advanceServed: useLiveAdvance ? liveAdvance!.used : (base.advanceServed ?? 0),
+    advanceRefunded: useLiveAdvance ? (liveAdvance!.refunded ?? 0) : (base.advanceRefunded ?? 0),
     advanceIn: useLiveAdvance ? liveAdvance!.received : base.advanceIn,
   };
   const closing = moneyInHand(row);
@@ -176,7 +177,7 @@ function ClosingPage() {
   const tallyReady = counted;
   const previewCloses = (tallyReady ? [...book.cashCloses.filter((item) => item.date !== date), row] : book.cashCloses).map((item) => {
     if (!useLiveAdvance || !liveAdvance) return item;
-    if (item.date === date) return { ...item, advanceHeld: liveAdvance.held, advanceServed: liveAdvance.used };
+    if (item.date === date) return { ...item, advanceHeld: liveAdvance.held, advanceServed: liveAdvance.used, advanceRefunded: liveAdvance.refunded ?? 0 };
     if (liveAdvance.lastDate && item.date === liveAdvance.lastDate) return { ...item, advanceHeld: liveAdvance.lastHeld };
     return item;
   });
@@ -206,7 +207,7 @@ function ClosingPage() {
   };
   const check = checkClose(row, withMovements(previewCloses), daysForClose, book.holidays, payouts);
   const lined = book.cashCloses.map((item) => {
-    if (item.date === date) return { ...item, creditSeparate: separate, profitTaken: row.profitTaken, profitNote: row.profitNote, cashIn: row.cashIn, cashInNote: row.cashInNote, advanceHeld: row.advanceHeld, advanceServed: row.advanceServed };
+    if (item.date === date) return { ...item, creditSeparate: separate, profitTaken: row.profitTaken, profitNote: row.profitNote, cashIn: row.cashIn, cashInNote: row.cashInNote, advanceHeld: row.advanceHeld, advanceServed: row.advanceServed, advanceRefunded: row.advanceRefunded };
     if (liveAdvance?.tracked && liveAdvance.lastDate && item.date === liveAdvance.lastDate) return { ...item, advanceHeld: liveAdvance.lastHeld };
     return item;
   });
@@ -650,6 +651,7 @@ function CheckCard({
         <Pair label="Credit repaid, not an excess" value={`+${inr(check.creditPaid)}`} />
         {check.advanceIn > 0 ? <Pair label="Advance received, not an excess" value={`+${inr(check.advanceIn)}`} /> : null}
         {check.advanceServed > 0 ? <Pair label="Advance served, not a shortage" value={`−${inr(check.advanceServed)}`} /> : null}
+        {check.advanceRefunded > 0 ? <Pair label="Advance refunded in cash" value={`−${inr(check.advanceRefunded)}`} /> : null}
         {check.cashIn > 0 ? <Pair label="Cash in, own bank, not income" value={`+${inr(check.cashIn)}`} /> : null}
         {check.paidOut > 0 ? <Pair label="Expenses" value={`−${inr(check.paidOut)}`} /> : null}
         {check.profitTaken > 0 ? <Pair label="Transferred out" value={`−${inr(check.profitTaken)}`} /> : null}

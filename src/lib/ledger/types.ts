@@ -72,6 +72,7 @@ export type CashClose = {
   advanceHeld?: number;
   advanceServed?: number;
   advanceIn?: number;
+  advanceRefunded?: number;
   profitTaken?: number;
   profitNote?: string;
   transfers?: CashInLine[];

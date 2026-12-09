@@ -1158,23 +1158,25 @@ async function readClosingAdvance(sql: Awaited<ReturnType<typeof import("@/lib/d
     const last = [...(book?.cashCloses ?? [])].filter((item) => item.date < date).sort((a, b) => (a.date < b.date ? -1 : 1)).at(-1);
     const lastDate = last?.date ?? "";
     const since = lastDate || date;
-    const rows = await sql<{ id: string; taken_on: string; used_on: string | null; staff_name: string; customer: string; mobile: string; service: string; amount: number }>`
-      select id, taken_on::text as taken_on, used_on::text as used_on, staff_name, customer, mobile, service, amount
+    const rows = await sql<{ id: string; taken_on: string; used_on: string | null; refunded_on: string | null; staff_name: string; customer: string; mobile: string; service: string; amount: number }>`
+      select id, taken_on::text as taken_on, used_on::text as used_on, refunded_on::text as refunded_on, staff_name, customer, mobile, service, amount
       from customer_advance
-      where used_on is null or used_on > ${since} or taken_on = ${date} or used_on = ${date}
+      where (used_on is null and refunded_on is null) or used_on > ${since} or refunded_on > ${since} or taken_on = ${date} or used_on = ${date} or refunded_on = ${date}
     `;
     const heldOf = (asOf: string) =>
       rows.reduce((sum, row) => {
         const taken = dayText(row.taken_on);
         const used = row.used_on ? dayText(row.used_on) : "";
-        if (taken > asOf || (used && used <= asOf)) return sum;
+        const refunded = row.refunded_on ? dayText(row.refunded_on) : "";
+        if (taken > asOf || (used && used <= asOf) || (refunded && refunded <= asOf)) return sum;
         return sum + Number(row.amount);
       }, 0);
     const open = rows
       .filter((row) => {
         const taken = dayText(row.taken_on);
         const used = row.used_on ? dayText(row.used_on) : "";
-        return taken <= date && (!used || used > date);
+        const refunded = row.refunded_on ? dayText(row.refunded_on) : "";
+        return taken <= date && (!used || used > date) && (!refunded || refunded > date);
       })
       .map((row) => ({
         id: row.id,
@@ -1198,9 +1200,10 @@ async function readClosingAdvance(sql: Awaited<ReturnType<typeof import("@/lib/d
       }));
     const received = rows.reduce((sum, row) => (dayText(row.taken_on) === date ? sum + Number(row.amount) : sum), 0);
     const used = rows.reduce((sum, row) => (row.used_on && dayText(row.used_on) === date ? sum + Number(row.amount) : sum), 0);
+    const refunded = rows.reduce((sum, row) => (row.refunded_on && dayText(row.refunded_on) === date ? sum + Number(row.amount) : sum), 0);
     const taken = received;
     const served = used;
-    return { held: heldOf(date), lastDate, lastHeld: last ? heldOf(last.date) : 0, received, used, served, taken, open, paid, tracked: rows.length > 0 };
+    return { held: heldOf(date), lastDate, lastHeld: last ? heldOf(last.date) : 0, received, used, served, taken, refunded, open, paid, tracked: rows.length > 0 };
 }
 
 function shiftDay(date: string, days: number): string {
@@ -1380,6 +1383,55 @@ export const giveAdvanceService = createServerFn({ method: "POST" })
     return { ok: true, countedToday: result.countedToday, left: result.left };
   });
 
+export const refundAdvance = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string; amount: number; note?: string; requestKey?: string }) => {
+    const id = input.id.trim();
+    const amount = Math.round(Number(input.amount));
+    const note = String(input.note ?? "").trim().slice(0, 120);
+    const requestKey = String(input.requestKey ?? "").trim().slice(0, 80);
+    if (!id) throw new Error("That advance was not found.");
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) throw new Error("Enter the refund amount.");
+    return { id, amount, note, requestKey };
+  })
+  .handler(async ({ context, data }) => {
+    await requireMember(context.userId);
+    const date = indiaToday();
+    const result = await withTransaction(async (sql) => {
+      await ensureAdvanceTable(sql);
+      const role = await requireMember(context.userId);
+      if (role === "closer") throw new Error("This login is only for the closing.");
+      if (role === "employee" && (await dayIsClosed(sql, date))) throw new Error("This day is closed. A new day starts tomorrow.");
+      if (data.requestKey) {
+        const repeat = await sql<{ id: string }>`select id from customer_advance where request_key = ${data.requestKey} limit 1`;
+        if (repeat[0]) return { left: 0, refunded: 0, repeated: true };
+      }
+      const locked = await sql<{ id: string; taken_on: string; user_id: string; staff_name: string; customer: string; mobile: string; service: string; amount: number; used_on: string | null; refunded_on: string | null }>`
+        select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, service, amount, used_on::text as used_on, refunded_on::text as refunded_on
+        from customer_advance where id = ${data.id} for update
+      `;
+      const advance = locked[0];
+      if (!advance) throw new Error("That advance was not found.");
+      if (advance.used_on) throw new Error("This advance was already used for a service.");
+      if (advance.refunded_on) throw new Error("This advance is already refunded.");
+      const full = Number(advance.amount);
+      if (data.amount > full) throw new Error("That is more than the remaining advance.");
+      const member = await sql<{ name: string }>`select name from centre_member where user_id = ${context.userId}`;
+      const staff = (member[0]?.name || "Staff").trim().slice(0, 80);
+      const left = full - data.amount;
+      if (left > 0) {
+        await sql`update customer_advance set amount = ${data.amount}, refunded_on = ${date}, refund_note = ${data.note}, refund_staff = ${staff}, request_key = ${data.requestKey || null} where id = ${data.id}`;
+        await sql`insert into customer_advance (id, taken_on, user_id, staff_name, customer, mobile, service, amount)
+          values (${crypto.randomUUID()}, ${String(advance.taken_on).slice(0, 10)}, ${advance.user_id}, ${advance.staff_name}, ${advance.customer}, ${advance.mobile}, ${advance.service}, ${left})`;
+      } else {
+        await sql`update customer_advance set refunded_on = ${date}, refund_note = ${data.note}, refund_staff = ${staff}, request_key = ${data.requestKey || null} where id = ${data.id}`;
+      }
+      await stampAdvanceHeld(sql);
+      return { left, refunded: data.amount, repeated: false };
+    });
+    return { ok: true, ...result };
+  });
+
 export const removeAdvance = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((id: string) => id.trim())
@@ -1388,12 +1440,13 @@ export const removeAdvance = createServerFn({ method: "POST" })
     const date = indiaToday();
     await withTransaction(async (sql) => {
       await ensureAdvanceTable(sql);
-      const rows = await sql<{ user_id: string; taken_on: string; used_on: string | null }>`
-        select user_id, taken_on::text as taken_on, used_on::text as used_on from customer_advance where id = ${id}`;
+      const rows = await sql<{ user_id: string; taken_on: string; used_on: string | null; refunded_on: string | null }>`
+        select user_id, taken_on::text as taken_on, used_on::text as used_on, refunded_on::text as refunded_on from customer_advance where id = ${id}`;
       const row = rows[0];
       if (!row) throw new Error("That advance was not found.");
       if (role === "closer") throw new Error("This login is only for the closing.");
       if (row.used_on) throw new Error("The service is already entered. Delete that charge on the counter first.");
+      if (row.refunded_on) throw new Error("This advance is already refunded.");
       if (role === "employee" && row.user_id !== context.userId) throw new Error("You can delete only your own advance.");
       if (role === "employee" && String(row.taken_on).slice(0, 10) !== date) throw new Error("A past day cannot be changed.");
       if (role === "employee" && (await dayIsClosed(sql, date))) throw new Error("This day is closed. A new day starts tomorrow.");
@@ -1513,12 +1566,17 @@ async function ensureAdvanceTable(sql: Awaited<ReturnType<typeof import("@/lib/d
     )`,
   );
   await sql.query(`create index if not exists customer_advance_taken_on on customer_advance (taken_on)`);
+  await sql.query(`alter table customer_advance add column if not exists refunded_on date`);
+  await sql.query(`alter table customer_advance add column if not exists refund_note text not null default ''`);
+  await sql.query(`alter table customer_advance add column if not exists refund_staff text not null default ''`);
+  await sql.query(`alter table customer_advance add column if not exists request_key text`);
+  await sql.query(`create unique index if not exists customer_advance_request_key on customer_advance (request_key) where request_key is not null`);
 }
 
 async function openAdvances(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, userId: string): Promise<OpenAdvance[]> {
   const rows = await sql<{ id: string; taken_on: string; user_id: string; staff_name: string; customer: string; mobile: string; service: string; amount: number }>`
     select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, service, amount
-    from customer_advance where used_on is null order by taken_on, created_at
+    from customer_advance where used_on is null and refunded_on is null order by taken_on, created_at
   `;
   return rows.map((row) => ({
     id: row.id,
@@ -1548,8 +1606,8 @@ async function stampAdvanceHeld(sql: Awaited<ReturnType<typeof import("@/lib/db"
     data = synced.book;
     for (const date of healed) touches[`day:${date}`] = now;
   }
-  const advances = await sql<{ taken_on: string; used_on: string | null; amount: number }>`
-    select taken_on::text as taken_on, used_on::text as used_on, amount from customer_advance
+  const advances = await sql<{ taken_on: string; used_on: string | null; refunded_on: string | null; amount: number }>`
+    select taken_on::text as taken_on, used_on::text as used_on, refunded_on::text as refunded_on, amount from customer_advance
   `;
   const ordered = [...(data.cashCloses ?? [])].sort((a, b) => (a.date < b.date ? -1 : 1));
   let previous = "";
@@ -1558,24 +1616,26 @@ async function stampAdvanceHeld(sql: Awaited<ReturnType<typeof import("@/lib/db"
     const held = heldOn(advances, close.date);
     const served = servedSince(advances, previous, close.date);
     const advanceIn = advanceTakenSince(advances, previous, close.date);
+    const advanceRefunded = refundedSince(advances, previous, close.date);
     previous = close.date;
-    if ((close.advanceHeld ?? 0) === held && (close.advanceServed ?? 0) === served && (close.advanceIn ?? 0) === advanceIn) return close;
+    if ((close.advanceHeld ?? 0) === held && (close.advanceServed ?? 0) === served && (close.advanceIn ?? 0) === advanceIn && (close.advanceRefunded ?? 0) === advanceRefunded) return close;
     changed = true;
     touches[close.date] = now;
-    return { ...close, advanceHeld: held, advanceServed: served, advanceIn };
+    return { ...close, advanceHeld: held, advanceServed: served, advanceIn, advanceRefunded };
   });
   if (!changed && healed.length === 0) return;
   await writeBook(sql, { ...data, cashCloses }, touches);
 }
 
 function heldOn(
-  advances: { taken_on: string; used_on: string | null; amount: number }[],
+  advances: { taken_on: string; used_on: string | null; refunded_on?: string | null; amount: number }[],
   asOf: string,
 ) {
   return advances.reduce((sum, item) => {
     const taken = String(item.taken_on).slice(0, 10);
     const used = item.used_on ? String(item.used_on).slice(0, 10) : "";
-    if (taken > asOf || (used && used <= asOf)) return sum;
+    const refunded = item.refunded_on ? String(item.refunded_on).slice(0, 10) : "";
+    if (taken > asOf || (used && used <= asOf) || (refunded && refunded <= asOf)) return sum;
     return sum + Number(item.amount);
   }, 0);
 }
@@ -1602,6 +1662,19 @@ function servedSince(
   return advances.reduce((sum, item) => {
     const used = item.used_on ? String(item.used_on).slice(0, 10) : "";
     if (!used || used > closeDate || used <= previous) return sum;
+    return sum + Number(item.amount);
+  }, 0);
+}
+
+function refundedSince(
+  advances: { refunded_on?: string | null; amount: number }[],
+  previous: string,
+  closeDate: string,
+) {
+  if (!previous) return 0;
+  return advances.reduce((sum, item) => {
+    const refunded = item.refunded_on ? String(item.refunded_on).slice(0, 10) : "";
+    if (!refunded || refunded > closeDate || refunded <= previous) return sum;
     return sum + Number(item.amount);
   }, 0);
 }
@@ -3238,7 +3311,10 @@ async function readArchiveRecords(sql: SqlClient) {
     amount: number;
     used_on: string | null;
     used_entry_id: string | null;
-  }>`select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, service, amount, used_on::text as used_on, used_entry_id from customer_advance order by created_at`;
+    refunded_on: string | null;
+    refund_note: string | null;
+    refund_staff: string | null;
+  }>`select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, service, amount, used_on::text as used_on, used_entry_id, refunded_on::text as refunded_on, refund_note, refund_staff from customer_advance order by created_at`;
   const diary = await sql<{
     id: string;
     for_date: string;
@@ -3290,6 +3366,9 @@ async function readArchiveRecords(sql: SqlClient) {
       amount: Number(row.amount) || 0,
       usedOn: row.used_on ? String(row.used_on).slice(0, 10) : "",
       usedEntryId: row.used_entry_id || "",
+      refundedOn: row.refunded_on ? String(row.refunded_on).slice(0, 10) : "",
+      refundNote: row.refund_note || "",
+      refundStaff: row.refund_staff || "",
     })),
     diary: diary.map((row) => ({
       id: row.id,
@@ -3350,8 +3429,9 @@ async function replaceAdvances(sql: SqlClient, rows: unknown[], fallbackUser: st
     const amount = rupees(row.amount);
     if (!id || !date || amount <= 0) continue;
     const usedOn = isoDay(row.usedOn);
-    await sql`insert into customer_advance (id, taken_on, user_id, staff_name, customer, mobile, service, amount, used_on, used_entry_id)
-      values (${id}, ${date}, ${clip(row.userId, 80) || fallbackUser}, ${clip(row.staff, 80) || "Staff"}, ${clip(row.customer, 80)}, ${clip(row.mobile, 15)}, ${clip(row.service, 80)}, ${amount}, ${usedOn || null}, ${clip(row.usedEntryId, 80) || null})
+    const refundedOn = isoDay(row.refundedOn);
+    await sql`insert into customer_advance (id, taken_on, user_id, staff_name, customer, mobile, service, amount, used_on, used_entry_id, refunded_on, refund_note, refund_staff)
+      values (${id}, ${date}, ${clip(row.userId, 80) || fallbackUser}, ${clip(row.staff, 80) || "Staff"}, ${clip(row.customer, 80)}, ${clip(row.mobile, 15)}, ${clip(row.service, 80)}, ${amount}, ${usedOn || null}, ${clip(row.usedEntryId, 80) || null}, ${refundedOn || null}, ${clip(row.refundNote, 120)}, ${clip(row.refundStaff, 80)})
       on conflict (id) do nothing`;
   }
 }

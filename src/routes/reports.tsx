@@ -573,6 +573,23 @@ async function buildReportWorkbook(
             ["Total", "", added.reduce((sum, item) => sum + (item.cashIn ?? 0), 0)],
           ],
         },
+        {
+          name: "Monthly",
+          rows: [
+            ["Month", "Transferred", "Cash in", "Difference"],
+            ...months.map((month) => {
+              const out = lines.filter((item) => item.date.startsWith(month)).reduce((sum, item) => sum + (item.profitTaken ?? 0), 0);
+              const inn = added.filter((item) => item.date.startsWith(month)).reduce((sum, item) => sum + (item.cashIn ?? 0), 0);
+              return [formatMonthShort(month), out, inn, out - inn];
+            }).filter((row) => Number(row[1]) > 0 || Number(row[2]) > 0),
+            [
+              "Total",
+              lines.reduce((sum, item) => sum + (item.profitTaken ?? 0), 0),
+              added.reduce((sum, item) => sum + (item.cashIn ?? 0), 0),
+              lines.reduce((sum, item) => sum + (item.profitTaken ?? 0), 0) - added.reduce((sum, item) => sum + (item.cashIn ?? 0), 0),
+            ],
+          ],
+        },
       ],
     };
   }
@@ -1116,7 +1133,7 @@ function TransferStatement({
       const rows = closes.filter((item) => item.date.startsWith(month));
       const out = rows.reduce((sum, item) => sum + (item.profitTaken ?? 0), 0);
       const inn = rows.reduce((sum, item) => sum + (item.cashIn ?? 0), 0);
-      return { month, out, inn };
+      return { month, out, inn, diff: out - inn };
     })
     .filter((item) => item.out > 0 || item.inn > 0);
   const [picked, setPicked] = useState("");
@@ -1126,10 +1143,11 @@ function TransferStatement({
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   const outTotal = summary.reduce((sum, item) => sum + item.out, 0);
   const inTotal = summary.reduce((sum, item) => sum + item.inn, 0);
+  const diffTotal = outTotal - inTotal;
   if (summary.length === 0) return <p className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">No transfer in {fyLabel(fy)}.</p>;
   return (
     <div className="grid gap-4">
-      <section className="grid gap-3 sm:grid-cols-2">
+      <section className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-surface p-5">
           <p className="text-xs font-semibold tracking-widest text-faint">TRANSFERRED</p>
           <p className="mt-1 font-display text-3xl tabular-nums">{inr(outTotal)}</p>
@@ -1137,6 +1155,10 @@ function TransferStatement({
         <div className="rounded-xl border border-line bg-surface p-5">
           <p className="text-xs font-semibold tracking-widest text-faint">CASH IN</p>
           <p className="mt-1 font-display text-3xl tabular-nums">{inr(inTotal)}</p>
+        </div>
+        <div className="rounded-xl border border-line bg-surface p-5">
+          <p className="text-xs font-semibold tracking-widest text-faint">DIFFERENCE</p>
+          <p className="mt-1 font-display text-3xl tabular-nums">{inr(diffTotal)}</p>
         </div>
       </section>
       <section className="overflow-hidden rounded-xl border border-line bg-surface">
@@ -1146,6 +1168,7 @@ function TransferStatement({
               <th className="px-4 py-3 font-medium">Month</th>
               <th className="px-4 py-3 text-right font-medium">Transferred</th>
               <th className="px-4 py-3 text-right font-medium">Cash in</th>
+              <th className="px-4 py-3 text-right font-medium">Difference</th>
             </tr>
           </thead>
           <tbody>
@@ -1158,8 +1181,15 @@ function TransferStatement({
                 <th className="px-4 py-3 text-left font-medium">{formatMonthShort(item.month)}</th>
                 <td className="px-4 py-3 text-right tabular-nums">{item.out > 0 ? inr(item.out) : "—"}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{item.inn > 0 ? inr(item.inn) : "—"}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{inr(item.diff)}</td>
               </tr>
             ))}
+            <tr className="border-t border-line font-medium">
+              <th className="px-4 py-3 text-left">Total</th>
+              <td className="px-4 py-3 text-right tabular-nums">{inr(outTotal)}</td>
+              <td className="px-4 py-3 text-right tabular-nums">{inr(inTotal)}</td>
+              <td className="px-4 py-3 text-right tabular-nums">{inr(diffTotal)}</td>
+            </tr>
           </tbody>
         </table>
       </section>

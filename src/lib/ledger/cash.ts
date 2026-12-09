@@ -287,6 +287,7 @@ export type CloseCheck = {
   advanceChange: number;
   advanceServed: number;
   advanceIn: number;
+  advanceRefunded: number;
   cashIn: number;
   creditGiven: number;
   creditPaid: number;
@@ -334,7 +335,7 @@ export function checkClose(
   const last = previousClose(closes, row.date);
   const gap = closeGap(row, last);
   const idle = idleBook();
-  const empty = { last: null as number | null, lastDate: "", movement: null as number | null, collected: null as number | null, personalGpay: 0, departmentGpay: 0, bankDepartment: 0, paidOut: 0, receipts: 0, payments: 0, serviceEarned: 0, income: 0, cashBook: idle, centreBook: idle, personalBook: idle, walletBook: idle, ...gap, advanceChange: 0, advanceServed: 0, advanceIn: 0, cashIn: 0, creditGiven: 0, creditPaid: 0, missing: [] as string[], difference: null as number | null, unfixed: null as number | null };
+  const empty = { last: null as number | null, lastDate: "", movement: null as number | null, collected: null as number | null, personalGpay: 0, departmentGpay: 0, bankDepartment: 0, paidOut: 0, receipts: 0, payments: 0, serviceEarned: 0, income: 0, cashBook: idle, centreBook: idle, personalBook: idle, walletBook: idle, ...gap, advanceChange: 0, advanceServed: 0, advanceIn: 0, advanceRefunded: 0, cashIn: 0, creditGiven: 0, creditPaid: 0, missing: [] as string[], difference: null as number | null, unfixed: null as number | null };
   if (!last) return empty;
   const span = spanDates(last.date, row.date);
   const counterDay = (date: string) => {
@@ -355,20 +356,21 @@ export function checkClose(
   const creditPaid = movementInSpan(closes, row, last.date, creditPaidTotal);
   const advanceIn = movementInSpan(closes, row, last.date, (item) => Math.max(0, item.advanceIn ?? 0));
   const advanceServed = movementInSpan(closes, row, last.date, (item) => item.advanceServed ?? 0);
+  const advanceRefunded = movementInSpan(closes, row, last.date, (item) => item.advanceRefunded ?? 0);
   const transfer = row.profitTaken ?? 0;
   const cashIn = Math.max(0, Math.round(row.cashIn ?? 0));
   if (!countStarted(row) && !row.accepted) {
-    return { ...empty, last: opening, lastDate: last.date, collected: missing.length > 0 ? null : known, ...base, advanceIn, advanceServed, cashIn, creditGiven, creditPaid, missing };
+    return { ...empty, last: opening, lastDate: last.date, collected: missing.length > 0 ? null : known, ...base, advanceIn, advanceServed, advanceRefunded, cashIn, creditGiven, creditPaid, missing };
   }
   if (missing.length > 0) {
-    return { ...empty, last: opening, lastDate: last.date, movement, ...base, advanceIn, advanceServed, cashIn, creditGiven, creditPaid, missing };
+    return { ...empty, last: opening, lastDate: last.date, movement, ...base, advanceIn, advanceServed, advanceRefunded, cashIn, creditGiven, creditPaid, missing };
   }
   const personalWhole = personalGpay + departmentGpay;
   const centreService = Math.max(0, known - personalGpay);
   const departmentOut = departmentGpay + bankDepartment;
   // Cash in is money added from the owner's bank on this day only. It is already inside
   // the counted closing, so it is added to the expected figure and is not income.
-  const expected = opening + known - personalWhole - bankDepartment + creditPaid + advanceIn + cashIn - creditGiven - advanceServed - paidOut - transfer;
+  const expected = opening + known - personalWhole - bankDepartment + creditPaid + advanceIn + cashIn - creditGiven - advanceServed - advanceRefunded - paidOut - transfer;
   const actual = closeBase(row);
   const difference = actual - expected;
   return {
@@ -387,6 +389,7 @@ export function checkClose(
     walletBook: idle,
     advanceIn,
     advanceServed,
+    advanceRefunded,
     cashIn,
     creditGiven,
     creditPaid,

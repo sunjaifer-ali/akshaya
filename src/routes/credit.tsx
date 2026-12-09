@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/confirm-button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { shouldSignalCreditPaid, signalCreditPaid } from "@/lib/ledger/credit-link";
-import { addAdvance, addCustomerMove, advanceDesk, assignRepayment, creditRegister, customerCreditDesk, giveAdvanceService, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance } from "@/lib/centre.functions";
+import { addAdvance, addCustomerMove, advanceDesk, assignRepayment, creditRegister, customerCreditDesk, giveAdvanceService, refundAdvance, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance } from "@/lib/centre.functions";
 import { downloadWorkbook } from "@/lib/excel";
 import { inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -439,6 +439,7 @@ function AdvanceBlock({ month }: { month: string }) {
   const [open, setOpen] = useState<OpenAdvance[]>([]);
   const [paid, setPaid] = useState<PaidAdvance[]>([]);
   const [part, setPart] = useState<Record<string, { service: string; department: string }>>({});
+  const [refund, setRefund] = useState<Record<string, { amount: string; note: string }>>({});
   const [edit, setEdit] = useState<{ id: string; customer: string; mobile: string; service: string; amount: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -578,6 +579,45 @@ function AdvanceBlock({ month }: { month: string }) {
                 }}
               >
                 Service given
+              </Button>
+              <input
+                aria-label={`Refund amount for ${line.customer}`}
+                inputMode="numeric"
+                placeholder="Refund"
+                className="h-9 w-28 rounded-sm border border-line bg-bg px-3 text-base text-ink outline-none focus:border-accent"
+                value={refund[line.id]?.amount ?? ""}
+                onChange={(event) => setRefund((current) => ({ ...current, [line.id]: { amount: event.target.value.replace(/[^\d]/g, "").slice(0, 7), note: current[line.id]?.note ?? "" } }))}
+              />
+              <input
+                aria-label={`Refund note for ${line.customer}`}
+                placeholder="Note"
+                className="h-9 w-32 rounded-sm border border-line bg-bg px-3 text-base text-ink outline-none focus:border-accent"
+                value={refund[line.id]?.note ?? ""}
+                onChange={(event) => setRefund((current) => ({ ...current, [line.id]: { amount: current[line.id]?.amount ?? "", note: event.target.value.slice(0, 120) } }))}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={pending}
+                onClick={() => {
+                  const amount = Number(refund[line.id]?.amount || 0);
+                  if (!amount || amount > line.amount) {
+                    setResult({ ok: false, message: amount > line.amount ? "That is more than the remaining advance." : "Enter the refund amount." });
+                    return;
+                  }
+                  setPending(true);
+                  void refundAdvance({ data: { id: line.id, amount, note: refund[line.id]?.note ?? "", requestKey: crypto.randomUUID() } })
+                    .then((saved) => {
+                      const rest = saved.left > 0 ? ` ${inr(saved.left)} still in advance.` : "";
+                      setResult({ ok: true, message: `Advance refunded in cash.${rest} Reduce the cash by ${inr(amount)}.` });
+                      setRefund((current) => ({ ...current, [line.id]: { amount: "", note: "" } }));
+                      load();
+                    })
+                    .catch((error: unknown) => setResult({ ok: false, message: error instanceof Error ? error.message : "Refund not saved." }))
+                    .finally(() => setPending(false));
+                }}
+              >
+                Refund cash
               </Button>
               {role === "admin" ? (
                 <Button
