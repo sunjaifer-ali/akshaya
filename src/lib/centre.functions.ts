@@ -6,7 +6,7 @@ import { addDays, isSunday } from "@/lib/ledger/dates";
 import { assertRestoreLists, refuseOversized } from "@/lib/restore-limit";
 import { canRevealPassword, passwordCopyIsPersistent, publicChoices, resolveLogin, type PublicChoice } from "@/lib/auth/login-guard";
 import { countStarted, emptyNotes, matchCredits, creditRelation, normCreditName, normMobile, type CreditOpen, type CreditPay } from "@/lib/ledger/cash";
-import { creditOwing, countsInCentreClose, creditGivenAfterPersonal, personalServiceExclusion } from "@/lib/ledger/credit-link";
+import { creditOwing, countsInCentreClose, creditGivenAfterPersonal, personalCreditAdjustments } from "@/lib/ledger/credit-link";
 import { centreEmail, cleanUsername } from "@/lib/username";
 import { withTransaction } from "@/lib/db";
 
@@ -1236,7 +1236,7 @@ export const closingDesk = createServerFn({ method: "GET" })
       where taken_on >= ${from} and taken_on <= ${date}
       group by taken_on
     `;
-    const hold = await personalCollectionHold(sql, from, date);
+    const hold = await personalCreditHold(sql, from, date);
     const creditDays = await sql<{ taken_on: string; kind: string; amount: number }>`
       select taken_on::text as taken_on, kind, coalesce(sum(amount), 0)::int as amount
       from customer_move
@@ -1282,11 +1282,12 @@ export const closingDesk = createServerFn({ method: "GET" })
       payouts,
       counter: counter.map((row) => {
         const day = String(row.taken_on).slice(0, 10);
+        const extra = hold.get(day);
         return {
           date: day,
-          amount: Math.max(0, (Number(row.amount) || 0) - (hold.get(day) ?? 0)),
-          personal: Number(row.personal) || 0,
-          department: Number(row.department) || 0,
+          amount: Number(row.amount) || 0,
+          personal: (Number(row.personal) || 0) + (extra?.personalService ?? 0),
+          department: (Number(row.department) || 0) + (extra?.personalDepartment ?? 0),
           bank: Number(row.bank) || 0,
         };
       }),
@@ -2507,19 +2508,30 @@ function normStaffName(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-async function personalCollectionHold(
+async function personalCreditHold(
   sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>,
   from?: string,
   to?: string,
-): Promise<Map<string, number>> {
-  const charges = from && to
+): Promise<Map<string, { personalService: number; personalDepartment: number }>> {
+  const credits = from && to
     ? await sql<{ taken_on: string; credit_id: string; amount: number }>`
-        select taken_on::text as taken_on, credit_move_id as credit_id, amount
+        select taken_on::text as taken_on, id as credit_id, amount
+        from customer_move
+        where kind = 'credit' and taken_on >= ${from} and taken_on <= ${to}
+      `
+    : await sql<{ taken_on: string; credit_id: string; amount: number }>`
+        select taken_on::text as taken_on, id as credit_id, amount
+        from customer_move
+        where kind = 'credit'
+      `;
+  const charges = from && to
+    ? await sql<{ credit_id: string; amount: number }>`
+        select credit_move_id as credit_id, amount
         from service_entry
         where credit_move_id is not null and taken_on >= ${from} and taken_on <= ${to}
       `
-    : await sql<{ taken_on: string; credit_id: string; amount: number }>`
-        select taken_on::text as taken_on, credit_move_id as credit_id, amount
+    : await sql<{ credit_id: string; amount: number }>`
+        select credit_move_id as credit_id, amount
         from service_entry
         where credit_move_id is not null
       `;
@@ -2534,12 +2546,14 @@ async function personalCollectionHold(
         from customer_move
         where kind = 'debit' and personal_gpay and credit_id is not null
       `;
-  const byDate = new Map<string, { charges: { creditId: string; amount: number }[]; repayments: { creditId: string; amount: number; personalGpay: boolean }[] }>();
-  const bucket = (date: string) => byDate.get(date) ?? { charges: [], repayments: [] };
-  for (const row of charges) {
+  const serviceByCredit = new Map<string, number>();
+  for (const row of charges) serviceByCredit.set(row.credit_id, (serviceByCredit.get(row.credit_id) ?? 0) + (Number(row.amount) || 0));
+  const byDate = new Map<string, { credits: { creditId: string; amount: number; serviceCharge: number }[]; repayments: { creditId: string; amount: number; personalGpay: boolean }[] }>();
+  const bucket = (date: string) => byDate.get(date) ?? { credits: [], repayments: [] };
+  for (const row of credits) {
     const date = String(row.taken_on).slice(0, 10);
     const next = bucket(date);
-    next.charges.push({ creditId: row.credit_id, amount: Number(row.amount) || 0 });
+    next.credits.push({ creditId: row.credit_id, amount: Number(row.amount) || 0, serviceCharge: serviceByCredit.get(row.credit_id) ?? 0 });
     byDate.set(date, next);
   }
   for (const row of repayments) {
@@ -2548,47 +2562,7 @@ async function personalCollectionHold(
     next.repayments.push({ creditId: row.credit_id, amount: Number(row.amount) || 0, personalGpay: true });
     byDate.set(date, next);
   }
-  return new Map([...byDate.entries()].map(([date, item]) => [date, personalServiceExclusion(item.charges, item.repayments)]));
-}
-
-async function personalCollectionHoldByStaff(
-  sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>,
-  onlyDate?: string,
-): Promise<Map<string, number>> {
-  const charges = onlyDate
-    ? await sql<{ taken_on: string; staff_name: string; credit_id: string; amount: number }>`
-        select taken_on::text as taken_on, staff_name, credit_move_id as credit_id, amount
-        from service_entry where credit_move_id is not null and taken_on = ${onlyDate}
-      `
-    : await sql<{ taken_on: string; staff_name: string; credit_id: string; amount: number }>`
-        select taken_on::text as taken_on, staff_name, credit_move_id as credit_id, amount
-        from service_entry where credit_move_id is not null
-      `;
-  const repayments = onlyDate
-    ? await sql<{ credit_id: string; amount: number }>`
-        select credit_id, amount from customer_move
-        where kind = 'debit' and personal_gpay and credit_id is not null and taken_on = ${onlyDate}
-      `
-    : await sql<{ taken_on: string; credit_id: string; amount: number }>`
-        select taken_on::text as taken_on, credit_id, amount from customer_move
-        where kind = 'debit' and personal_gpay and credit_id is not null
-      `;
-  const personal = new Map<string, number>();
-  for (const row of repayments) {
-    const key = "taken_on" in row ? `${String(row.taken_on).slice(0, 10)}|${row.credit_id}` : row.credit_id;
-    personal.set(key, (personal.get(key) ?? 0) + (Number(row.amount) || 0));
-  }
-  const held = new Map<string, number>();
-  for (const row of charges) {
-    const date = String(row.taken_on).slice(0, 10);
-    const key = onlyDate ? row.credit_id : `${date}|${row.credit_id}`;
-    const take = Math.min(Number(row.amount) || 0, personal.get(key) ?? 0);
-    if (take <= 0) continue;
-    personal.set(key, (personal.get(key) ?? 0) - take);
-    const staff = `${date}|${normStaffName(row.staff_name)}`;
-    held.set(staff, (held.get(staff) ?? 0) + take);
-  }
-  return held;
+  return new Map([...byDate.entries()].map(([date, item]) => [date, personalCreditAdjustments(item.credits, item.repayments)]));
 }
 
 async function resyncCounterSplits(
@@ -2626,8 +2600,7 @@ async function resyncCounterSplits(
         from service_entry group by taken_on
       `;
   const bankByDate = new Map(bankRows.map((entry) => [String(entry.taken_on).slice(0, 10), Number(entry.amount) || 0]));
-  const hold = await personalCollectionHold(sql, onlyDate, onlyDate);
-  const holdByStaff = await personalCollectionHoldByStaff(sql, onlyDate);
+  const hold = await personalCreditHold(sql, onlyDate, onlyDate);
   if (!onlyDate && rows.length === 0) return { book, dates: [] };
   const departmentByDate = new Map(gpayRows.map((entry) => [String(entry.taken_on).slice(0, 10), Number(entry.department) || 0]));
   const byDate = new Map<string, { amount: number; splits: Record<string, number>; personalGpay: number; departmentGpay: number; bankDepartment: number }>();
@@ -2636,14 +2609,15 @@ async function resyncCounterSplits(
     const bucket = byDate.get(date) ?? { amount: 0, splits: {}, personalGpay: gpayByDate.get(date) ?? 0, departmentGpay: departmentByDate.get(date) ?? 0, bankDepartment: bankByDate.get(date) ?? 0 };
     const value = Number(entry.amount) || 0;
     bucket.amount += value;
-    const held = holdByStaff.get(`${date}|${normStaffName(entry.staff_name)}`) ?? 0;
-    const counted = Math.max(0, value - held);
     const employee = (book.employees ?? []).find((person) => normStaffName(person.name) === normStaffName(entry.staff_name));
-    if (employee && counted > 0) bucket.splits[employee.id] = (bucket.splits[employee.id] ?? 0) + counted;
+    if (employee && value > 0) bucket.splits[employee.id] = (bucket.splits[employee.id] ?? 0) + value;
     byDate.set(date, bucket);
   }
   for (const [date, bucket] of byDate) {
-    bucket.amount = Math.max(0, bucket.amount - (hold.get(date) ?? 0));
+    const extra = hold.get(date);
+    if (!extra) continue;
+    bucket.personalGpay += extra.personalService;
+    bucket.departmentGpay += extra.personalDepartment;
   }
   if (onlyDate) {
     const fresh = byDate.get(onlyDate);

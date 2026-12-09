@@ -78,25 +78,32 @@ export function creditGivenAfterPersonal<T extends { amount: number; creditId?: 
   });
 }
 
-export function personalServiceExclusion(
-  charges: { creditId: string; amount: number }[],
+export function personalCreditAdjustments(
+  credits: { creditId: string; amount: number; serviceCharge: number }[],
   repayments: { creditId: string; amount: number; personalGpay: boolean }[],
-): number {
+): { personalService: number; personalDepartment: number } {
   const personal = new Map<string, number>();
   for (const row of repayments) {
     if (!row.personalGpay || !row.creditId) continue;
     personal.set(row.creditId, (personal.get(row.creditId) ?? 0) + (Math.round(row.amount) || 0));
   }
-  const linked = new Map<string, number>();
-  for (const row of charges) {
-    if (!row.creditId) continue;
-    linked.set(row.creditId, (linked.get(row.creditId) ?? 0) + (Math.round(row.amount) || 0));
+  let personalService = 0;
+  let personalDepartment = 0;
+  const seen = new Set<string>();
+  for (const credit of credits) {
+    if (!credit.creditId || seen.has(credit.creditId)) continue;
+    seen.add(credit.creditId);
+    const paid = personal.get(credit.creditId) ?? 0;
+    if (paid <= 0) continue;
+    const service = Math.max(0, Math.round(credit.serviceCharge) || 0);
+    const total = Math.max(service, Math.round(credit.amount) || 0);
+    const department = Math.max(0, total - service);
+    const serviceCovered = Math.min(service, paid);
+    const departmentCovered = Math.min(department, Math.max(0, paid - serviceCovered));
+    personalService += serviceCovered;
+    personalDepartment += departmentCovered;
   }
-  let excluded = 0;
-  for (const [creditId, amount] of linked) {
-    excluded += Math.min(amount, personal.get(creditId) ?? 0);
-  }
-  return excluded;
+  return { personalService, personalDepartment };
 }
 
 export function acceptRequest(seen: Set<string>, key: string): boolean {

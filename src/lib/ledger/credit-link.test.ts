@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditGivenAfterPersonal, creditOwing, personalServiceExclusion, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
+import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditGivenAfterPersonal, creditOwing, personalCreditAdjustments, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
 import { checkClose } from "./cash.ts";
 
 describe("credit id repayments", () => {
@@ -156,22 +156,57 @@ describe("credit id repayments", () => {
     assert.equal(centre, 500);
   });
 
-  it("excludes only the linked same-day personal service charge", () => {
-    const charge = [{ creditId: "test", amount: 100 }];
+  it("keeps the service charge and applies personal service and department", () => {
+    const credit = [{ creditId: "bill", amount: 120, serviceCharge: 20 }];
     const opening = 34061;
-    const full = personalServiceExclusion(charge, [{ creditId: "test", amount: 300, personalGpay: true }]);
-    assert.equal(full, 100);
-    assert.equal(opening + (100 - full), 34061);
+    const expectClose = (known: number, personalService: number, personalDepartment: number, given: number, paid: number) =>
+      opening + known - personalService - personalDepartment + paid - given;
 
-    assert.equal(personalServiceExclusion(charge, [{ creditId: "test", amount: 300, personalGpay: false }]), 0);
-    assert.equal(personalServiceExclusion(charge, [{ creditId: "test", amount: 50, personalGpay: true }]), 50);
-    assert.equal(personalServiceExclusion(charge, [
-      { creditId: "test", amount: 40, personalGpay: true },
-      { creditId: "test", amount: 60, personalGpay: false },
-    ]), 40);
-    assert.equal(personalServiceExclusion(charge, [{ creditId: "other", amount: 300, personalGpay: true }]), 0);
-    assert.equal(personalServiceExclusion(charge, []), 0);
-    assert.equal(personalServiceExclusion([{ creditId: "test", amount: 100 }, { creditId: "other", amount: 80 }], [{ creditId: "test", amount: 300, personalGpay: true }]), 100);
+    const full = personalCreditAdjustments(credit, [{ creditId: "bill", amount: 120, personalGpay: true }]);
+    assert.deepEqual(full, { personalService: 20, personalDepartment: 100 });
+    assert.equal(expectClose(20, full.personalService, full.personalDepartment, 0, 0), 33961);
+
+    const fifty = personalCreditAdjustments(credit, [{ creditId: "bill", amount: 50, personalGpay: true }]);
+    assert.deepEqual(fifty, { personalService: 20, personalDepartment: 30 });
+    assert.equal(expectClose(20, fifty.personalService, fifty.personalDepartment, 70, 0), 33961);
+
+    const hundred = personalCreditAdjustments(credit, [{ creditId: "bill", amount: 100, personalGpay: true }]);
+    assert.deepEqual(hundred, { personalService: 20, personalDepartment: 80 });
+    assert.equal(expectClose(20, hundred.personalService, hundred.personalDepartment, 20, 0), 33961);
+
+    assert.deepEqual(personalCreditAdjustments(credit, [{ creditId: "bill", amount: 120, personalGpay: false }]), { personalService: 0, personalDepartment: 0 });
+    assert.equal(expectClose(20, 0, 0, 120, 120), 34081);
+
+    assert.deepEqual(personalCreditAdjustments(credit, [{ creditId: "older", amount: 120, personalGpay: true }]), { personalService: 0, personalDepartment: 0 });
+    assert.equal(expectClose(20, 0, 0, 120, 0), 33961);
+
+    const two = [
+      { creditId: "one", amount: 120, serviceCharge: 20 },
+      { creditId: "two", amount: 80, serviceCharge: 10 },
+    ];
+    assert.deepEqual(personalCreditAdjustments(two, [{ creditId: "one", amount: 120, personalGpay: true }]), { personalService: 20, personalDepartment: 100 });
+
+    const parts = personalCreditAdjustments(credit, [
+      { creditId: "bill", amount: 30, personalGpay: true },
+      { creditId: "bill", amount: 40, personalGpay: true },
+    ]);
+    assert.deepEqual(parts, { personalService: 20, personalDepartment: 50 });
+    assert.equal(parts.personalService + parts.personalDepartment, 70);
+
+    const again = personalCreditAdjustments(credit, [{ creditId: "bill", amount: 120, personalGpay: true }]);
+    assert.deepEqual(again, full);
+
+    const notes = { n10: 0, n20: 0, n50: 0, n100: 0, n200: 0, n500: 0 };
+    const open = { date: "2026-12-07", notes, eDistrict: 0, csc: 0, bank: 34061, draft: false, accepted: true, creditGiven: [], creditPaid: [], fixed: 0 };
+    const today = { ...open, date: "2026-12-08", bank: 33961, creditGiven: [], creditPaid: [] };
+    const day = { date: "2026-12-08", amount: 20, note: "Entered on the counter", personalGpay: 20, departmentGpay: 100, bankDepartment: 0 };
+    const check = checkClose(today as never, [open, today] as never, [day] as never, [], []);
+    assert.equal(check.collected, 20);
+    assert.equal(check.personalGpay, 20);
+    assert.equal(check.departmentGpay, 100);
+    assert.equal(check.creditGiven, 0);
+    assert.equal(check.creditPaid, 0);
+    assert.equal(check.difference, 0);
   });
 
   it("uses the live repayment list once, not the old stamp as well", () => {
