@@ -106,6 +106,10 @@ export function personalCreditAdjustments(
   return { personalService, personalDepartment };
 }
 
+export function canEditAdvance(row: { refundedOn?: string | null }): boolean {
+  return !row.refundedOn;
+}
+
 export function acceptRequest(seen: Set<string>, key: string): boolean {
   if (!key) throw new Error("Pick the credit.");
   if (seen.has(key)) return false;

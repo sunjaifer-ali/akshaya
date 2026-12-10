@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/confirm-button";
 import { ResultDialog, type Result } from "@/components/result-dialog";
 import { shouldSignalCreditPaid, signalCreditPaid } from "@/lib/ledger/credit-link";
-import { addAdvance, addCustomerMove, advanceDesk, assignRepayment, creditRegister, customerCreditDesk, giveAdvanceService, refundAdvance, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance } from "@/lib/centre.functions";
+import { addAdvance, addCustomerMove, advanceDesk, assignRepayment, creditRegister, customerCreditDesk, giveAdvanceService, refundAdvance, removeAdvance, removeCustomerMove, updateAdvance, writeOffCredit, type OpenAdvance, type OpenCredit, type PaidAdvance, type RefundedAdvance } from "@/lib/centre.functions";
 import { downloadWorkbook } from "@/lib/excel";
 import { inr } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -438,6 +438,7 @@ function AdvanceBlock({ month }: { month: string }) {
   const [received, setReceived] = useState(0);
   const [open, setOpen] = useState<OpenAdvance[]>([]);
   const [paid, setPaid] = useState<PaidAdvance[]>([]);
+  const [refunded, setRefunded] = useState<RefundedAdvance[]>([]);
   const [part, setPart] = useState<Record<string, { service: string; department: string }>>({});
   const [refund, setRefund] = useState<Record<string, { amount: string; note: string }>>({});
   const [edit, setEdit] = useState<{ id: string; customer: string; mobile: string; service: string; amount: string } | null>(null);
@@ -453,6 +454,7 @@ function AdvanceBlock({ month }: { month: string }) {
         setReceived(next.received);
         setOpen(next.open);
         setPaid(next.paid ?? []);
+        setRefunded(next.refunded ?? []);
       })
       .catch((error: unknown) => setResult({ ok: false, message: error instanceof Error ? error.message : "Advance did not open." }));
   };
@@ -461,6 +463,8 @@ function AdvanceBlock({ month }: { month: string }) {
 
   const servedMonth = paid.filter((line) => line.used.startsWith(month));
   const servedTotal = servedMonth.reduce((sum, line) => sum + line.amount, 0);
+  const refundedMonth = refunded.filter((line) => line.refunded.startsWith(month));
+  const refundedTotal = refundedMonth.reduce((sum, line) => sum + line.amount, 0);
   const receivedMonth =
     open.filter((line) => line.date.startsWith(month)).reduce((sum, line) => sum + line.amount, 0) +
     paid.filter((line) => line.date.startsWith(month)).reduce((sum, line) => sum + line.amount, 0);
@@ -470,9 +474,10 @@ function AdvanceBlock({ month }: { month: string }) {
 
   return (
     <>
-      <section className="grid gap-3 sm:grid-cols-3">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <TotalTile label="Advance received" value={receivedMonth} note={`${formatMonth(month)} · today ${inr(received)}`} tone="bad" />
         <TotalTile label="Service given" value={servedTotal} note={formatMonth(month)} tone="good" />
+        <TotalTile label="Refunded" value={refundedTotal} note={formatMonth(month)} tone="bad" />
         <TotalTile label="Still to serve" value={held} note="Waiting" tone="ink" />
       </section>
       {role === "admin" ? (
@@ -597,7 +602,6 @@ function AdvanceBlock({ month }: { month: string }) {
               />
               <Button
                 size="sm"
-                variant="secondary"
                 disabled={pending}
                 onClick={() => {
                   const amount = Number(refund[line.id]?.amount || 0);
@@ -693,6 +697,32 @@ function AdvanceBlock({ month }: { month: string }) {
       ) : (
         <p className="mt-2 text-sm text-muted">Mark the amount done on the left. The balance stays in advance.</p>
       )}
+      </section>
+      <section className="mt-4 rounded-xl border border-line border-l-4 border-l-bad bg-surface p-5 sm:col-span-2">
+        <h2 className="font-display text-2xl">Refunded</h2>
+        {refundedMonth.length === 0 ? <p className="mt-2 text-sm text-muted">No advance was refunded in this view.</p> : null}
+        {byDay(refundedMonth.map((line) => ({ ...line, received: line.date, date: line.refunded }))).map((group) => (
+          <div key={group.date}>
+            <h3 className="mt-4 text-xs font-semibold tracking-widest text-faint">{formatDay(group.date)}</h3>
+            <ul className="divide-y divide-line">
+              {group.rows.map((line) => (
+                <li key={line.id} className="py-3 text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <span>
+                      <span className="font-medium">{line.customer}</span>
+                      <span className="mt-0.5 block text-xs text-faint">
+                        {line.service} · {line.staff} · received {formatDay(line.received)}
+                        {line.mobile ? ` · ${line.mobile}` : ""}
+                        {line.note ? ` · ${line.note}` : ""}
+                      </span>
+                    </span>
+                    <span className="text-right text-lg font-medium tabular-nums">{inr(line.amount)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </section>
       </div>
       <ResultDialog result={result} onClose={() => setResult(null)} />

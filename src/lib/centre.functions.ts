@@ -1124,10 +1124,11 @@ export const advanceDesk = createServerFn({ method: "GET" })
     const date = indiaToday();
     const open = await openAdvances(sql, context.userId);
     const paid = role === "admin" && month ? await paidAdvances(sql, month) : [];
+    const refunded = await refundedAdvances(sql, month, date);
     const received = await sql<{ total: number }>`
       select coalesce(sum(amount), 0)::int as total from customer_advance where taken_on = ${date}
     `;
-    return { role, held: open.reduce((sum, line) => sum + line.amount, 0), received: Number(received[0]?.total ?? 0), open, paid };
+    return { role, held: open.reduce((sum, line) => sum + line.amount, 0), received: Number(received[0]?.total ?? 0), open, paid, refunded };
   });
 
 export const closingAdvance = createServerFn({ method: "GET" })
@@ -1486,11 +1487,12 @@ export const updateAdvance = createServerFn({ method: "POST" })
     await withTransaction(async (sql) => {
       await ensureAdvanceTable(sql);
       await ensureServiceTable(sql);
-      const rows = await sql<{ id: string; taken_on: string; user_id: string; staff_name: string; customer: string; mobile: string; service: string; amount: number; used_on: string | null; used_entry_id: string | null }>`
-        select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, service, amount, used_on::text as used_on, used_entry_id
+      const rows = await sql<{ id: string; taken_on: string; user_id: string; staff_name: string; customer: string; mobile: string; service: string; amount: number; used_on: string | null; used_entry_id: string | null; refunded_on: string | null }>`
+        select id, taken_on::text as taken_on, user_id, staff_name, customer, mobile, service, amount, used_on::text as used_on, used_entry_id, refunded_on::text as refunded_on
         from customer_advance where id = ${data.id}`;
       const row = rows[0];
       if (!row) throw new Error("That advance was not found.");
+      if (row.refunded_on) throw new Error("This advance is already refunded. The refund history cannot be changed.");
       const old = Number(row.amount);
       const delta = data.amount - old;
       if (row.used_on && delta !== 0) {
@@ -1546,6 +1548,50 @@ async function paidAdvances(sql: Awaited<ReturnType<typeof import("@/lib/db").ge
     mobile: row.mobile,
     service: row.service,
     amount: Number(row.amount),
+  }));
+}
+
+export type RefundedAdvance = {
+  id: string;
+  date: string;
+  refunded: string;
+  staff: string;
+  customer: string;
+  mobile: string;
+  service: string;
+  amount: number;
+  note: string;
+};
+
+async function refundedAdvances(
+  sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>,
+  month: string,
+  today: string,
+): Promise<RefundedAdvance[]> {
+  const start = /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : today;
+  const end = /^\d{4}-\d{2}$/.test(month)
+    ? (() => {
+        const [year, monthNo] = month.split("-").map(Number);
+        return monthNo === 12 ? `${year + 1}-01-01` : `${year}-${String(monthNo + 1).padStart(2, "0")}-01`;
+      })()
+    : today;
+  const rows = await sql<{ id: string; taken_on: string; refunded_on: string; refund_staff: string; customer: string; mobile: string; service: string; amount: number; refund_note: string }>`
+    select id, taken_on::text as taken_on, refunded_on::text as refunded_on, refund_staff, customer, mobile, service, amount, refund_note
+    from customer_advance
+    where refunded_on is not null
+      and ((refunded_on >= ${start} and refunded_on < ${end}) or refunded_on = ${today})
+    order by refunded_on desc, created_at desc
+  `;
+  return rows.map((row) => ({
+    id: row.id,
+    date: String(row.taken_on).slice(0, 10),
+    refunded: String(row.refunded_on).slice(0, 10),
+    staff: row.refund_staff,
+    customer: row.customer,
+    mobile: row.mobile,
+    service: row.service,
+    amount: Number(row.amount),
+    note: row.refund_note || "",
   }));
 }
 

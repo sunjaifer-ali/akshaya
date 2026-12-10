@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acceptRequest, applyRepayment, combineCreditPayments, countsInCentreClose, creditGivenAfterPersonal, creditOwing, personalCreditAdjustments, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
+import { acceptRequest, applyRepayment, canEditAdvance, combineCreditPayments, countsInCentreClose, creditGivenAfterPersonal, creditOwing, personalCreditAdjustments, shouldSignalCreditPaid, todayCreditPaid } from "./credit-link.ts";
 import { checkClose } from "./cash.ts";
 
 describe("credit id repayments", () => {
@@ -218,6 +218,12 @@ describe("credit id repayments", () => {
     assert.equal(check.advanceRefunded, 1000);
     assert.equal(check.advanceServed, 0);
     assert.equal(check.difference, 0);
+  });
+
+  it("blocks edits that would rewrite refund history", () => {
+    assert.equal(canEditAdvance({ refundedOn: "2026-12-09" }), false);
+    assert.equal(canEditAdvance({ refundedOn: null }), true);
+    assert.equal(canEditAdvance({}), true);
   });
 
   it("uses the live repayment list once, not the old stamp as well", () => {
