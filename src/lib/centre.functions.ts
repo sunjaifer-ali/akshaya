@@ -38,7 +38,13 @@ async function openStaffLogin(name: string, username: string, password: string) 
   await sql`select pg_advisory_lock(hashtext(${`login:${username}`}))`;
   try {
     const taken = await sql<{ id: string }>`select id from "user" where username = ${username} or email = ${centreEmail(username)} limit 1`;
-    if (taken[0]) throw new Error("That username is already used.");
+    if (taken[0]) {
+      const member = await sql<{ user_id: string }>`select user_id from centre_member where user_id = ${taken[0].id} limit 1`;
+      if (member[0]) throw new Error("That username is already used.");
+      await sql`delete from "session" where "userId" = ${taken[0].id}`;
+      await sql`delete from "account" where "userId" = ${taken[0].id}`;
+      await sql`delete from "user" where id = ${taken[0].id}`;
+    }
     const ctx = await auth.$context;
     const hash = await ctx.password.hash(password);
     const created = await ctx.internalAdapter.createUser({
@@ -254,7 +260,15 @@ export const createEmployeeAccount = createServerFn({ method: "POST" })
     const sql = await getSql();
     await ensureMemberRoles(sql);
     const userId = await openStaffLogin(data.name, data.username, data.password);
-    await sql`insert into centre_member (user_id, role, name) values (${userId}, ${data.role}, ${data.name}) on conflict (user_id) do update set role = ${data.role}, name = ${data.name}`;
+    try {
+      await sql`insert into centre_member (user_id, role, name) values (${userId}, ${data.role}, ${data.name}) on conflict (user_id) do update set role = ${data.role}, name = ${data.name}`;
+    } catch (error) {
+      await sql`delete from centre_member where user_id = ${userId}`;
+      await sql`delete from "session" where "userId" = ${userId}`;
+      await sql`delete from "account" where "userId" = ${userId}`;
+      await sql`delete from "user" where id = ${userId}`;
+      throw new Error(data.role === "closer" ? "The closing account was not saved. Try again." : "The staff account was not saved. Try again.");
+    }
     return { ok: true, username: data.username, userId };
   });
 
